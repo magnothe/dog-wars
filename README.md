@@ -15,15 +15,18 @@ npm run play      # compila o cliente e sobe o servidor em http://localhost:3000
 - `npm run dev` modo desenvolvimento (Vite com recarga automática, mesma porta 3000).
 - Porta diferente: `PORT=8080 npm start`.
 
-## Versão online (Vercel)
+## Versão online (Vercel + Firebase)
 
-O projeto também roda na Vercel (`vercel.json` já configurado):
+O jogo roda online em **https://dogwar.vercel.app** (conectado ao GitHub) e também em **https://dog-wars-magno.web.app** (`firebase.json`, `firestore.rules` e `.firebaserc`):
 
-- **Front-end** estático (`client/dist`).
-- **Saves e contas** em funções serverless (`api/`) que gravam num **Vercel Blob privado** (variável `BLOB_READ_WRITE_TOKEN`, criada ao conectar um Blob store ao projeto).
-- **Co-op**: a Vercel não mantém servidores WebSocket, então lá o multiplayer é **direto entre navegadores** (WebRTC via PeerJS).
-  Quem cria a sala hospeda a partida: o navegador do anfitrião roda exatamente o mesmo hub/simulação do servidor Node (`shared/net/hub.js`).
-  O anfitrião deve manter a aba aberta e em primeiro plano. Algumas redes muito restritas (NAT simétrico) podem bloquear a conexão direta.
+- **Hospedagem**: Vercel (`https://dogwar.vercel.app` — atualiza automaticamente a cada `git push`) e Firebase Hosting (`https://dog-wars-magno.web.app`).
+- **Login**: Firebase Authentication com **Login com Google (1 clique)** e **E-mail + Senha** (com recuperação de senha por e-mail).
+- **Banco de dados de saves e ranking**: **Cloud Firestore** em `southamerica-east1` (São Paulo), com regras de segurança (`firestore.rules`) isolando cada save por usuário (`/saves/{uid}`) e mantendo o ranking global (`/leaderboard/{uid}`).
+- **Para republicar atualizações**:
+  ```bash
+  npm run deploy
+  ```
+- **Co-op**: no site estático o multiplayer é **direto entre navegadores** (WebRTC via PeerJS), onde quem cria a sala hospeda a partida.
 
 O cliente detecta sozinho qual modo usar (`/api/health`). Para testar o modo P2P localmente: `http://localhost:3000/?net=p2p`.
 

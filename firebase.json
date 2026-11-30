@@ -1,0 +1,50 @@
+{
+  "auth": {
+    "providers": {
+      "emailPassword": true,
+      "googleSignIn": {
+        "oAuthBrandDisplayName": "Dog Wars",
+        "supportEmail": "magnothefilho@gmail.com",
+        "authorizedRedirectUris": [
+          "https://dog-wars-magno.firebaseapp.com/__/auth/handler",
+          "https://dog-wars-magno.web.app/__/auth/handler",
+          "https://dogwar.vercel.app",
+          "https://dog-wars-brown.vercel.app",
+          "http://localhost:3000"
+        ]
+      }
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules",
+    "indexes": "firestore.indexes.json",
+    "database": "(default)",
+    "location": "southamerica-east1"
+  },
+  "hosting": {
+    "site": "dog-wars-magno",
+    "public": "client/dist",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "headers": [
+      {
+        "source": "/assets/**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "public, max-age=31536000, immutable"
+          }
+        ]
+      }
+    ],
+    "rewrites": [
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  }
+}

@@ -372,6 +372,11 @@ kbd { font-family: var(--title); font-size: 8px; background: #3a2654; border: 2p
 .dlg-col textarea { font-family: monospace; font-size: 12px; background: #120a1c; color: #cfe; border: 3px solid var(--edge); box-shadow: inset 0 0 0 2px var(--hi); resize: vertical; padding: 6px; word-break: break-all; }
 .warn-box { background: rgba(160,40,40,.35); border: 2px solid #ff6060; padding: 8px 10px; color: #ffd0d0; }
 .err-s { color: #ff7070; }
+.btn-google { display: flex; align-items: center; justify-content: center; gap: 10px; background: linear-gradient(180deg, #ffffff, #e6ecf5); color: #1d1b24; text-shadow: none; width: 100%; padding: 12px 14px; font-size: 11px; }
+.btn-google:hover:not(:disabled) { filter: brightness(1.04); }
+.auth-sep { display: flex; align-items: center; gap: 8px; color: var(--muted); font-family: var(--title); font-size: 8px; margin: 6px 0 2px; }
+.auth-sep::before, .auth-sep::after { content: ''; flex: 1; height: 2px; background: var(--edge); }
+.auth-links { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; font-size: 18px; }
 .account-panel { display: flex; flex-direction: column; gap: 8px; }
 .account-panel > b { font-family: var(--title); font-size: 10px; color: var(--gold); }
 .fire-modes { display: flex; flex-direction: column; gap: 4px; }

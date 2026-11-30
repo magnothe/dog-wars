@@ -32,8 +32,12 @@ export async function detectMode() {
   if (q === 'p2p' || q === 'ws') { mode = q; netState.set({ mode }); return mode; }
   try {
     const r = await fetch('/api/health', { cache: 'no-store' });
-    const j = await r.json();
-    mode = j.ws === false ? 'p2p' : 'ws';
+    if (r.ok && (r.headers.get('content-type') || '').includes('application/json')) {
+      const j = await r.json();
+      mode = j.ws === false ? 'p2p' : 'ws';
+    } else {
+      mode = 'p2p';
+    }
   } catch { mode = 'p2p'; }
   netState.set({ mode });
   return mode;

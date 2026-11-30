@@ -1,6 +1,21 @@
 // Perfil do jogador: progresso, economia (ossinhos), missões, conquistas e configurações.
-// Salvo no navegador (localStorage) e sincronizado com o banco de dados do servidor.
+// Salvo no navegador (localStorage) e sincronizado com o Firebase (Auth + Cloud Firestore).
 import { createStore } from './store.js';
+import {
+  auth,
+  authReady,
+  userToAccount,
+  firebaseAuthError,
+  signInGoogle,
+  signUpEmail,
+  signInEmail,
+  resetPasswordEmail,
+  signOutFirebase,
+  loadCloudSave,
+  writeCloudSave,
+  submitCloudLeaderboardRun,
+  fetchCloudLeaderboard,
+} from './firebase.js';
 import { DOG_MAP, DOGS, DOG_CHALLENGES } from '../../../shared/data/dogs.js';
 import { WEAPON_MAP, WEAPONS, weaponUpgradeCost, WEAPON_MAX_LEVEL } from '../../../shared/data/weapons.js';
 import { PERM_MAP, permCost, HAT_MAP, CHESTS, DUPLICATE_REFUND, MISSION_POOL, ACHIEVEMENTS, currentEvent, weekIndex, dayKey } from '../../../shared/data/meta.js';
@@ -33,9 +48,14 @@ export function freshProfile() {
 
 export const profile = createStore(load());
 let syncTimer = null;
-let serverOk = null;
+let serverOk = true;
 let lastCloudSave = 0;
-export const cloudState = createStore({ last: 0, ok: null, err: null, accounts: false });
+export const cloudState = createStore({ last: 0, ok: null, err: null, accounts: true, saving: false });
+
+function defaultNameForUser(user) {
+  const base = user?.displayName?.split(/\s+/)[0] || user?.email?.split('@')[0] || 'Salsicha';
+  return String(base).slice(0, 14) || 'Salsicha';
+}
 
 function load() {
   try {
@@ -60,7 +80,7 @@ export function save(p) {
   p.updatedAt = Date.now();
   try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* ignora */ }
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(() => pushServer(p), 1200);
+  syncTimer = setTimeout(() => pushServer(p), 1000);
 }
 
 export function update(fn) {
@@ -73,82 +93,175 @@ export function update(fn) {
 }
 
 async function pushServer(p) {
-  if (serverOk === false) return;
+  const user = auth.currentUser;
+  if (!user) return false;
+  cloudState.set({ saving: true, err: null });
   try {
-    const headers = { 'Content-Type': 'application/json' };
-    if (p.account && p.account.token) headers['x-dw-token'] = p.account.token;
-    const { account, ...data } = p;
-    const r = await fetch(`/api/profile/${p.id}`, { method: 'PUT', headers, body: JSON.stringify({ data }) });
-    serverOk = r.ok || r.status === 403;
-    lastCloudSave = r.ok ? Date.now() : lastCloudSave;
-    cloudState.set({ last: lastCloudSave, ok: r.ok, err: r.ok ? null : r.status === 403 ? 'Faça login novamente para salvar na nuvem.' : 'Falha ao salvar na nuvem.' });
-  } catch { serverOk = false; }
+    const savedAt = await writeCloudSave(user, p);
+    serverOk = true;
+    lastCloudSave = savedAt || Date.now();
+    cloudState.set({ last: lastCloudSave, ok: true, err: null, saving: false });
+    return true;
+  } catch (e) {
+    console.warn('[cloud] erro ao salvar no Firestore:', e);
+    cloudState.set({ last: lastCloudSave, ok: false, err: 'Falha ao salvar na nuvem.', saving: false });
+    return false;
+  }
 }
 
-// Carrega o perfil do servidor (se for mais novo que o local)
+// Restaura sessão Firebase Auth e sincroniza save do Firestore
 export async function syncFromServer() {
+  const user = await authReady;
   const p = profile.get();
-  try {
-    const r = await fetch(`/api/profile/${p.id}`);
-    serverOk = r.ok || r.status === 404;
-    if (r.ok) {
-      const { data, updated } = await r.json();
-      if (data && updated > (p.updatedAt || 0)) { const m = migrate(data); profile.set(m); try { localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* */ } return 'server'; }
+  if (!user) {
+    if (p.account) {
+      const m = { ...p, account: null };
+      try { localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* */ }
+      profile.set(m);
     }
-    if (r.status === 404) pushServer(p);
-  } catch { serverOk = false; }
-  return serverOk ? 'local' : 'offline';
+    return 'local';
+  }
+  const acc = userToAccount(user);
+  try {
+    const cloud = await loadCloudSave(user.uid);
+    if (cloud && cloud.data) {
+      const sameUser = p.account?.uid === user.uid;
+      if (!sameUser || cloud.updatedAt >= (p.updatedAt || 0)) {
+        const m = migrate(cloud.data);
+        m.id = user.uid;
+        if (!m.name) m.name = defaultNameForUser(user);
+        m.account = acc;
+        try { localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* */ }
+        profile.set(m);
+        lastCloudSave = cloud.updatedAt || Date.now();
+        cloudState.set({ last: lastCloudSave, ok: true, err: null, saving: false });
+        return 'server';
+      }
+    }
+    const m = { ...p, id: user.uid, account: acc, name: p.name || defaultNameForUser(user) };
+    try { localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* */ }
+    profile.set(m);
+    await pushServer(m);
+    return 'local';
+  } catch (e) {
+    console.warn('[cloud] falha ao sincronizar save inicial:', e);
+    const m = { ...p, account: acc };
+    profile.set(m);
+    cloudState.set({ ok: false, err: 'Modo offline — progresso salvo neste navegador.' });
+    return 'offline';
+  }
 }
 export const serverAvailable = () => serverOk;
 
-// ------------------------------------------------------------ conta / save na nuvem
+// ------------------------------------------------------------ conta / save na nuvem (Firebase Auth + Firestore)
 export async function checkAccounts() {
-  try { const r = await fetch('/api/health', { cache: 'no-store' }); const j = await r.json(); cloudState.set({ accounts: !!j.accounts }); return !!j.accounts; }
-  catch { cloudState.set({ accounts: false }); return false; }
+  cloudState.set({ accounts: true });
+  return true;
 }
 
-async function postAccount(action, payload) {
-  let r;
-  try { r = await fetch(`/api/account/${action}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) }); }
-  catch { return { error: 'Sem conexão com o servidor.' }; }
-  let j = {};
-  try { j = await r.json(); } catch { /* */ }
-  if (!r.ok) return { error: j.error || `Erro ${r.status}` };
-  return j;
+async function finalizeSignIn(user, mode = 'login') {
+  const acc = userToAccount(user);
+  const local = profile.get();
+  let cloud = null;
+  try {
+    cloud = await loadCloudSave(user.uid);
+  } catch (e) {
+    console.warn('[cloud] erro ao ler save existente:', e);
+  }
+
+  const cloudHasProg = !!(cloud?.data && hasProgress(cloud.data));
+  const localHasProg = hasProgress(local);
+  const useCloud = !!(
+    cloud?.data && (
+      mode === 'login'
+        ? (cloudHasProg || !localHasProg)
+        : (cloudHasProg && (!localHasProg || (cloud.data.stats?.bestWave || 0) > (local.stats?.bestWave || 0) || (cloud.data.stats?.bonesTotal || 0) > (local.stats?.bonesTotal || 0)))
+    )
+  );
+
+  if (useCloud) {
+    const m = migrate(cloud.data);
+    m.id = user.uid;
+    if (!m.name) m.name = defaultNameForUser(user);
+    m.account = acc;
+    try { localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* */ }
+    profile.set(m);
+    lastCloudSave = cloud.updatedAt || Date.now();
+    cloudState.set({ last: lastCloudSave, ok: true, err: null, saving: false });
+    return { ok: true, username: acc.username, email: acc.email, loadedCloud: true };
+  }
+
+  const m = migrate(local);
+  m.id = user.uid;
+  if (!m.name) m.name = defaultNameForUser(user);
+  m.updatedAt = Date.now();
+  m.account = acc;
+  try { localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* */ }
+  profile.set(m);
+  await pushServer(m);
+  return { ok: true, username: acc.username, email: acc.email, loadedCloud: false };
 }
 
-// Liga o progresso atual a uma conta (usuário + senha) para recuperar em qualquer navegador.
-export async function registerAccount(username, password) {
-  const p = profile.get();
-  const { account, ...data } = p;
-  const r = await postAccount('register', { username, password, data: { ...data, updatedAt: Date.now() } });
-  if (r.error) return r;
-  update(q => { q.account = { username: r.username, token: r.token }; });
-  return r;
+// Cria conta com E-mail + Senha e salva o progresso atual no Firestore.
+export async function registerAccount(email, password) {
+  try {
+    const p = profile.get();
+    const user = await signUpEmail(String(email || '').trim(), password, p.name || '');
+    return await finalizeSignIn(user, 'register');
+  } catch (e) {
+    return { error: firebaseAuthError(e) };
+  }
 }
 
-// Entra numa conta e carrega o progresso dela (substitui o deste navegador).
-export async function loginAccount(username, password) {
-  const r = await postAccount('login', { username, password });
-  if (r.error) return r;
-  const data = r.data ? migrate(r.data) : { ...freshProfile(), id: r.profileId, name: username };
-  data.id = r.profileId;
-  data.account = { username: r.username, token: r.token };
-  try { localStorage.setItem(KEY, JSON.stringify(data)); } catch { /* */ }
-  profile.set(data);
-  return r;
+// Entra com E-mail + Senha e carrega o progresso salvo no Firestore.
+export async function loginAccount(email, password) {
+  try {
+    const user = await signInEmail(String(email || '').trim(), password);
+    return await finalizeSignIn(user, 'login');
+  } catch (e) {
+    return { error: firebaseAuthError(e) };
+  }
 }
 
-export function logout() {
+// Login / cadastro com 1 clique usando conta Google.
+export async function loginWithGoogle(mode = 'login') {
+  try {
+    const user = await signInGoogle();
+    return await finalizeSignIn(user, mode);
+  } catch (e) {
+    return { error: firebaseAuthError(e) };
+  }
+}
+
+// Envia link de redefinição de senha por e-mail.
+export async function resetPassword(email) {
+  const clean = String(email || '').trim();
+  if (!clean || !clean.includes('@')) return { error: 'Digite seu e-mail acima para recuperar a senha.' };
+  try {
+    await resetPasswordEmail(clean);
+    return { ok: true };
+  } catch (e) {
+    return { error: firebaseAuthError(e) };
+  }
+}
+
+export async function logout() {
+  clearTimeout(syncTimer);
+  try { await signOutFirebase(); } catch { /* */ }
   const f = freshProfile();
   try { localStorage.setItem(KEY, JSON.stringify(f)); } catch { /* */ }
+  cloudState.set({ last: 0, ok: null, err: null, saving: false });
   profile.set(f);
 }
 
 export function newGame(name) {
+  clearTimeout(syncTimer);
+  if (auth.currentUser) signOutFirebase().catch(() => {});
   const f = freshProfile();
   f.name = String(name || 'Salsicha').slice(0, 14);
-  save(f);
+  f.updatedAt = Date.now();
+  try { localStorage.setItem(KEY, JSON.stringify(f)); } catch { /* */ }
+  cloudState.set({ last: 0, ok: null, err: null, saving: false });
   profile.set(f);
 }
 
@@ -180,12 +293,14 @@ export function importSave(text) {
   } catch { return { error: 'Código de save inválido.' }; }
   if (!data || typeof data !== 'object' || !data.stats || !Array.isArray(data.dogs)) return { error: 'Esse arquivo não é um save do DOG WARS.' };
   const m = migrate(data);
-  m.account = null;
+  const user = auth.currentUser;
+  m.id = user ? user.uid : m.id;
+  m.account = user ? userToAccount(user) : null;
   m.updatedAt = Date.now();
   try { localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* */ }
   profile.set(m);
   clearTimeout(syncTimer);
-  syncTimer = setTimeout(() => pushServer(m), 500);
+  if (user) syncTimer = setTimeout(() => pushServer(m), 400);
   return { ok: true, name: m.name };
 }
 
@@ -406,11 +521,36 @@ export function applyRun(sum, postCoop = false) {
       p.events[wk] = st;
     }
   });
-  // ranking global (só registra; ignora falhas)
+  // ranking global no Firestore (só registra; ignora falhas)
   const p = profile.get();
-  if (!sum.coop || postCoop) fetch('/api/run', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ profile: p.id, name: p.name, wave: sum.wave, score: sum.score, map: sum.mapId, dog: sum.dogId, coop: !!sum.coop }) }).catch(() => {});
+  if (!sum.coop || postCoop) {
+    submitCloudLeaderboardRun({
+      name: p.name,
+      wave: sum.wave,
+      score: sum.score,
+      map: sum.mapId,
+      dog: sum.dogId,
+      coop: !!sum.coop,
+    }).catch(() => {});
+  }
   return result;
+}
+
+export async function fetchLeaderboard(mapFilter) {
+  try {
+    return await fetchCloudLeaderboard(mapFilter);
+  } catch (e) {
+    console.warn('[cloud] falha ao buscar ranking:', e);
+    try {
+      const url = mapFilter ? `/api/leaderboard?map=${encodeURIComponent(mapFilter)}` : '/api/leaderboard';
+      const r = await fetch(url);
+      if (r.ok && (r.headers.get('content-type') || '').includes('application/json')) {
+        const j = await r.json();
+        return j.rows || [];
+      }
+    } catch { /* */ }
+    return [];
+  }
 }
 
 // Loadout enviado para a simulação

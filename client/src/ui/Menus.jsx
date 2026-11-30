@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ui, useStore, toast } from '../state/store.js';
 import {
   profile, buyDog, buySkin, buyWeapon, upgradeWeapon, buyPerm, buyHat, buyMap, mapUnlocked, openChest, claimMission, claimAchievement,
-  achievementProgress, eventState, claimEvent, setSetting, setName, dogStatus, claimDogChallenge, update, ensureDaily,
+  achievementProgress, eventState, claimEvent, setSetting, setName, dogStatus, claimDogChallenge, update, ensureDaily, fetchLeaderboard,
 } from '../state/profile.js';
 import { DOGS, DOG_MAP, DOG_CHALLENGES } from '../../../shared/data/dogs.js';
 import { WEAPONS, WEAPON_MAP, weaponUpgradeCost, WEAPON_MAX_LEVEL, weaponStats } from '../../../shared/data/weapons.js';
@@ -441,7 +441,7 @@ function Stats() {
   const s = p.stats;
   const [tab, setTab] = useState('geral');
   const [board, setBoard] = useState(null);
-  useEffect(() => { if (tab === 'rank') fetch('/api/leaderboard').then(r => r.json()).then(d => setBoard(d.rows)).catch(() => setBoard([])); }, [tab]);
+  useEffect(() => { if (tab === 'rank') fetchLeaderboard().then(rows => setBoard(rows)).catch(() => setBoard([])); }, [tab]);
   const fav = Object.entries(s.dogRuns || {}).sort((a, b) => b[1] - a[1])[0];
   return (
     <Frame title="SALA DE TROFÉUS — ESTATÍSTICAS" onClose={close} wide>
