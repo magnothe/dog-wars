@@ -3,6 +3,7 @@ import { ui, useStore, toast } from '../state/store.js';
 import {
   profile, buyDog, buySkin, buyWeapon, upgradeWeapon, buyPerm, buyHat, buyMap, mapUnlocked, openChest, claimMission, claimAchievement,
   achievementProgress, eventState, claimEvent, setSetting, setName, dogStatus, claimDogChallenge, update, ensureDaily, fetchLeaderboard,
+  isAdmin, adminUnlockAll, adminGiveBones, adminCompleteMissions, adminResetTestMode,
 } from '../state/profile.js';
 import { DOGS, DOG_MAP, DOG_CHALLENGES } from '../../../shared/data/dogs.js';
 import { WEAPONS, WEAPON_MAP, weaponUpgradeCost, WEAPON_MAX_LEVEL, weaponStats } from '../../../shared/data/weapons.js';
@@ -36,6 +37,7 @@ export function Menus({ engine }) {
     case 'customize': return <Salon />;
     case 'play': return <PlayMenu engine={engine} />;
     case 'settings': return <Settings engine={engine} />;
+    case 'admin': return <AdminMenu engine={engine} />;
     default: return null;
   }
 }
@@ -746,6 +748,61 @@ function Settings({ engine }) {
           <label key={k} className="check"><input type="checkbox" checked={!!s[k]} onChange={e => setSetting(k, e.target.checked)} /> {l}</label>
         ))}
         <div className="note">Seu progresso é salvo automaticamente neste navegador (ID: {p.id.slice(0, 8)}).</div>
+      </div>
+    </Frame>
+  );
+}
+
+// ------------------------------------------------------------ PAINEL DE ADMINISTRAÇÃO
+function AdminMenu({ engine }) {
+  const p = useStore(profile);
+  if (!isAdmin(p)) return null;
+  return (
+    <Frame title="👑 PAINEL DE ADMIN — CONTROLE TOTAL" onClose={close} wide>
+      <div className="admin-panel">
+        <div className="cloud ok">
+          <span>Conta Administradora verificada: <b>{p.account?.email}</b></span>
+        </div>
+        <div className="admin-sec frame-mini">
+          <b>DESBLOQUEIO E RECURSOS</b>
+          <p className="note">Libera todas as 20 raças + skins, todas as 25 armas no nível ★5, todas as melhorias da Academia no máximo, todos os chapéus, todas as 6 arenas e 999.999 ossinhos na nuvem.</p>
+          <div className="tm-row">
+            <Btn color="gold" onClick={() => { adminUnlockAll(); sfx('buy'); toast('👑 TUDO DESBLOQUEADO NO MÁXIMO!', '#ffd040'); }}>👑 LIBERAR TUDO NO MÁXIMO</Btn>
+            <Btn color="green" onClick={() => { adminGiveBones(100000); sfx('buy'); toast('+100.000 ossinhos adicionados!', '#60ff90'); }}>+100.000 OSSINHOS</Btn>
+            <Btn color="green" onClick={() => { adminGiveBones(1000000); sfx('buy'); toast('+1.000.000 ossinhos adicionados!', '#60ff90'); }}>+1.000.000 OSSINHOS</Btn>
+          </div>
+          <div className="tm-row">
+            <Btn small color="blue" onClick={() => { adminCompleteMissions(); sfx('buy'); toast('Missões diárias concluídas!', '#80e8ff'); }}>COMPLETAR MISSÕES DIÁRIAS</Btn>
+            <Btn small color="red" onClick={() => { adminResetTestMode(); sfx('click'); toast('Modo teste iniciante aplicado (clique em Liberar Tudo quando quiser restaurar!).', '#ffb060'); }}>SIMULAR CONTA INICIANTE (TESTE)</Btn>
+          </div>
+        </div>
+
+        <div className="admin-sec frame-mini">
+          <b>EQUIPAMENTO RÁPIDO DO ADMIN</b>
+          <div className="admin-selects">
+            <label>
+              Raça atual
+              <select value={p.dog} onChange={e => { const id = e.target.value; update(q => { if (!q.dogs.includes(id)) q.dogs.push(id); q.dog = id; }); sfx('click'); }}>
+                {DOGS.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}
+              </select>
+            </label>
+            <label>
+              Arma atual (★5)
+              <select value={p.weapon} onChange={e => { const id = e.target.value; update(q => { q.weapons[id] = WEAPON_MAX_LEVEL; q.weapon = id; }); sfx('click'); }}>
+                {WEAPONS.map(w => <option key={w.id} value={w.id}>{w.name} ({w.rarity})</option>)}
+              </select>
+            </label>
+            <label>
+              Entrar direto na Arena
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                {MAPS.map(m => (
+                  <Btn key={m.id} small color="blue" onClick={() => { close(); engine.startSolo(m.id, null); }}>{m.name}</Btn>
+                ))}
+              </div>
+            </label>
+          </div>
+          <p className="note">💡 <b>Dentro da partida</b>: clique no botão dourado <b>👑 ADMIN</b> no topo direito (ou aperte <kbd>F2</kbd>) para ativar Modo Deus, Super Dano, Habilidade Infinita, Evoluir Arma, Pular Ondas e Invocar Chefes!</p>
+        </div>
       </div>
     </Frame>
   );

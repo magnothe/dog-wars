@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ui, useStore, toast } from '../state/store.js';
 import {
   profile, cloudState, checkAccounts, registerAccount, loginAccount, loginWithGoogle, resetPassword,
-  logout, newGame, hasProgress, exportSave, exportFile, importSave, saveNow, setName,
+  logout, newGame, hasProgress, exportSave, exportFile, importSave, saveNow, setName, isAdmin,
 } from '../state/profile.js';
 import { DOG_MAP } from '../../../shared/data/dogs.js';
 import { WEAPON_MAP } from '../../../shared/data/weapons.js';
@@ -106,7 +106,7 @@ function SaveCard({ p, cloud, onLogin, onRegister }) {
       <div className="sc-head">
         <Portrait id={p.dog} size={86} />
         <div>
-          <h3>{p.name}</h3>
+          <h3>{p.name} {isAdmin(p) && <span className="admin-tag">👑 ADMIN</span>}</h3>
           <div><WeaponIcon id={p.weapon} size={22} /> {WEAPON_MAP[p.weapon]?.name}</div>
           <Bones n={p.bones} big />
         </div>
@@ -327,7 +327,7 @@ export function AccountPanel({ engine }) {
       <b>CONTA E SAVE NA NUVEM</b>
       <label className="name-row">Seu nome <input value={name} maxLength={14} onChange={e => setNm(e.target.value)} /><Btn small onClick={() => { setName(name.trim() || 'Cão'); toast('Nome salvo!'); }}>SALVAR</Btn></label>
       {p.account
-        ? <div className="cloud ok">Conectado como <b>{p.account.email || p.account.username}</b>{cloud.saving ? ' (salvando...)' : cloud.last ? ` (último envio ${new Date(cloud.last).toLocaleTimeString('pt-BR')})` : ''}</div>
+        ? <div className="cloud ok">Conectado como <b>{p.account.email || p.account.username}</b>{isAdmin(p) && <span className="admin-tag">👑 ADMIN</span>}{cloud.saving ? ' (salvando...)' : cloud.last ? ` (último envio ${new Date(cloud.last).toLocaleTimeString('pt-BR')})` : ''}</div>
         : <div className="cloud warn">Salvo só neste navegador. Faça login para salvar na nuvem!</div>}
       <div className="tm-row">
         {!p.account && <Btn small color="green" onClick={() => setDlg('login')}>ENTRAR (GOOGLE / E-MAIL)</Btn>}

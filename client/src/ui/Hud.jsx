@@ -1,9 +1,9 @@
 import React, { useEffect } from 'react';
 import { ui, useStore } from '../state/store.js';
-import { profile, setSetting } from '../state/profile.js';
+import { profile, setSetting, isAdmin } from '../state/profile.js';
 import { CARD_MAP } from '../../../shared/data/upgrades.js';
-import { WEAPON_MAP } from '../../../shared/data/weapons.js';
-import { DOG_MAP } from '../../../shared/data/dogs.js';
+import { WEAPON_MAP, WEAPONS } from '../../../shared/data/weapons.js';
+import { DOG_MAP, DOGS } from '../../../shared/data/dogs.js';
 import { RARITIES } from '../../../shared/data/rarity.js';
 import { Bar, Bones, Btn, Frame, Icon, Portrait, Rarity, WeaponIcon, fmtTime } from './common.jsx';
 import { frameURL } from '../game/atlas.js';
@@ -16,6 +16,9 @@ const CARD_FRAME = { comum: 'card_comum', incomum: 'card_comum', rara: 'card_rar
 export function Hud({ engine }) {
   const hud = useStore(ui, s => s.hud);
   const mode = useStore(ui, s => s.mode);
+  const adminHud = useStore(ui, s => s.adminHud);
+  const p = useStore(profile);
+  const admin = isAdmin(p);
   if (!hud) return null;
   const w = WEAPON_MAP[hud.weaponId];
   const abReady = hud.abilityCd <= 0;
@@ -113,6 +116,11 @@ export function Hud({ engine }) {
       {/* placar + botões rápidos p/ mobile e desktop */}
       <div className="hud-right-top">
         <div className="hud-quick">
+          {admin && (
+            <button type="button" className={`hud-qbtn admin-qbtn ${adminHud ? 'on' : ''}`} onClick={() => ui.set({ adminHud: !adminHud })} title="Console Admin da Partida (F2)">
+              👑 ADMIN
+            </button>
+          )}
           <button type="button" className="hud-qbtn" onClick={() => engine?.cycleFireMode()} title="Alternar modo de tiro (F)">
             TIRO: <b>{FIRE_SHORT[hud.fireMode] || 'AUTO'}</b>
           </button>
@@ -151,6 +159,7 @@ export function Hud({ engine }) {
       {hud.down && <div className="down-msg"><Icon name="revive" size={32} /> VOCÊ CAIU! Um aliado pode te reviver ({Math.ceil(hud.downT || 0)}s)</div>}
       <div className="hud-hint">WASD mover • Mouse mirar/atirar • ESPAÇO habilidade • SHIFT esquivar • E interagir • F modo de tiro: <b style={{ color: '#80d0ff' }}>{FIRE_LABEL[hud.fireMode]}</b> • ESC menu</div>
       <Cards engine={engine} />
+      {admin && adminHud && <AdminHudPanel engine={engine} hud={hud} />}
       <Pause engine={engine} />
       <GameOver engine={engine} />
     </div>
@@ -279,3 +288,51 @@ function GameOver({ engine }) {
 }
 
 export { frameURL };
+
+function AdminHudPanel({ engine, hud }) {
+  const cmd = (c, arg) => engine?.adminCmd(c, arg);
+  return (
+    <div className="admin-hud-panel frame" onMouseDown={e => e.stopPropagation()}>
+      <div className="frame-title">
+        <span>👑 PODERES ADMIN (F2)</span>
+        <button className="x" onClick={() => ui.set({ adminHud: false })}>✕</button>
+      </div>
+      <div className="admin-hud-body">
+        <div className="admin-hud-row">
+          <Btn small color={hud.godMode ? 'gold' : 'gray'} onClick={() => cmd('god')}>
+            {hud.godMode ? '★ MODO DEUS: ON' : 'MODO DEUS: OFF'}
+          </Btn>
+          <Btn small color={hud.superDmg ? 'gold' : 'gray'} onClick={() => cmd('superDmg')}>
+            {hud.superDmg ? '★ DANO 12X: ON' : 'DANO 12X: OFF'}
+          </Btn>
+          <Btn small color={hud.noCd ? 'gold' : 'gray'} onClick={() => cmd('noCd')}>
+            {hud.noCd ? '★ SEM RECARGA: ON' : 'SEM RECARGA: OFF'}
+          </Btn>
+        </div>
+        <div className="admin-hud-row">
+          <Btn small color="green" onClick={() => cmd('heal')}>CURAR / REVIVER</Btn>
+          <Btn small color="blue" onClick={() => cmd('evolve')}>★ EVOLUIR ARMA</Btn>
+          <Btn small color="blue" onClick={() => cmd('card')}>+1 CARTA</Btn>
+        </div>
+        <div className="admin-hud-row">
+          <Btn small color="red" onClick={() => cmd('nuke')}>EXTERMINAR TELA</Btn>
+          <Btn small color="gold" onClick={() => cmd('skipWave')}>PRÓX. ONDA (+1)</Btn>
+          <Btn small color="gold" onClick={() => cmd('jump5')}>AVANÇAR +5 ONDAS</Btn>
+        </div>
+        <div className="admin-hud-selects">
+          <select value={hud.weaponId} onChange={e => cmd('setWeapon', e.target.value)} title="Trocar arma em tempo real">
+            {WEAPONS.map(w => <option key={w.id} value={w.id}>Arma: {w.name} ★5</option>)}
+          </select>
+          <select value={hud.dogId} onChange={e => cmd('setDog', e.target.value)} title="Trocar cachorro em tempo real">
+            {DOGS.map(d => <option key={d.id} value={d.id}>Cão: {d.name}</option>)}
+          </select>
+        </div>
+        <div className="admin-hud-row">
+          <Btn small color="red" onClick={() => cmd('spawnBoss', 'rei_maine')}>+ REI MAINE</Btn>
+          <Btn small color="red" onClick={() => cmd('spawnBoss', 'tanque_felino')}>+ TANQUE</Btn>
+          <Btn small color="red" onClick={() => cmd('spawnBoss', 'rainha')}>+ RAINHA</Btn>
+        </div>
+      </div>
+    </div>
+  );
+}

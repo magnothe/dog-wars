@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ui, useStore, toast } from './state/store.js';
-import { profile, syncFromServer, ensureDaily, setName, pendingClaims } from './state/profile.js';
+import { profile, syncFromServer, ensureDaily, setName, pendingClaims, isAdmin } from './state/profile.js';
 import { loadAtlas } from './game/atlas.js';
 import { Engine } from './game/engine.js';
 import { initAudio, sfx } from './game/audio.js';
@@ -113,7 +113,7 @@ function HubOverlay({ isTouch }) {
         <div className="tb-logo">DOG WARS</div>
         <div className="tb-player">
           <Portrait id={p.dog} size={40} />
-          <div><b>{p.name}</b><div className="tb-sub">{DOG_MAP[p.dog].name} • <WeaponIcon id={p.weapon} size={18} /> {WEAPON_MAP[p.weapon].name}</div></div>
+          <div><b>{p.name}</b>{isAdmin(p) && <span className="admin-tag">👑 ADMIN</span>}<div className="tb-sub">{DOG_MAP[p.dog].name} • <WeaponIcon id={p.weapon} size={18} /> {WEAPON_MAP[p.weapon].name}</div></div>
         </div>
         <Bones n={p.bones} big />
         <div className="tb-buttons">
@@ -124,6 +124,11 @@ function HubOverlay({ isTouch }) {
               {id === 'multiplayer' && room && <i className="badge green">{room.players.length}</i>}
             </button>
           ))}
+          {isAdmin(p) && (
+            <button className={`tb-btn admin-tb-btn ${menu === 'admin' ? 'on' : ''}`} onClick={() => { sfx('click'); ui.set({ menu: 'admin' }); }} title="Painel Admin">
+              <span style={{ fontSize: 18, lineHeight: 1 }}>👑</span><span>Admin</span>
+            </button>
+          )}
         </div>
         <button className="btn btn-gold play-btn" onClick={() => { sfx('click'); ui.set({ menu: 'play' }); }}>JOGAR</button>
       </div>

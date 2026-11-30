@@ -255,6 +255,10 @@ export function handleMessage(client, msg) {
       if (room && room.world) room.world.action(client.id, String(msg.a), msg.i);
       break;
     }
+    case 'admin': {
+      if (room && room.world) room.world.adminCmd(client.id, String(msg.cmd), msg.arg);
+      break;
+    }
     case 'hub': {
       const p = room && room.players.get(client.id);
       if (p) {

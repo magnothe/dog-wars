@@ -5,6 +5,7 @@ import {
   auth,
   authReady,
   userToAccount,
+  isAdminEmail,
   firebaseAuthError,
   signInGoogle,
   signUpEmail,
@@ -18,7 +19,7 @@ import {
 } from './firebase.js';
 import { DOG_MAP, DOGS, DOG_CHALLENGES } from '../../../shared/data/dogs.js';
 import { WEAPON_MAP, WEAPONS, weaponUpgradeCost, WEAPON_MAX_LEVEL } from '../../../shared/data/weapons.js';
-import { PERM_MAP, permCost, HAT_MAP, CHESTS, DUPLICATE_REFUND, MISSION_POOL, ACHIEVEMENTS, currentEvent, weekIndex, dayKey } from '../../../shared/data/meta.js';
+import { PERMS, PERM_MAP, permCost, HATS, HAT_MAP, CHESTS, DUPLICATE_REFUND, MISSION_POOL, ACHIEVEMENTS, currentEvent, weekIndex, dayKey } from '../../../shared/data/meta.js';
 import { MAP_MAP, MAPS } from '../../../shared/data/maps.js';
 import { RARITIES } from '../../../shared/data/rarity.js';
 import { makeRng, hashString } from '../../../shared/sim/rng.js';
@@ -55,6 +56,61 @@ export const cloudState = createStore({ last: 0, ok: null, err: null, accounts: 
 function defaultNameForUser(user) {
   const base = user?.displayName?.split(/\s+/)[0] || user?.email?.split('@')[0] || 'Salsicha';
   return String(base).slice(0, 14) || 'Salsicha';
+}
+
+export function isAdmin(p = profile.get()) {
+  return !!(p?.account && (p.account.admin || isAdminEmail(p.account.email)));
+}
+
+function applyAdminUnlockToObj(p) {
+  p.bones = Math.max(p.bones || 0, 999999);
+  p.dogs = DOGS.map(d => d.id);
+  p.skins = Object.fromEntries(DOGS.map(d => [d.id, d.skins.map((_, i) => i)]));
+  p.weapons = Object.fromEntries(WEAPONS.map(w => [w.id, WEAPON_MAX_LEVEL]));
+  p.perms = Object.fromEntries(PERMS.map(pm => [pm.id, pm.max]));
+  p.hats = HATS.map(h => h.id);
+  p.maps = MAPS.map(m => m.id);
+  p.achievements = { ...Object.fromEntries(ACHIEVEMENTS.map(a => [a.id, 'claimed'])), ...(p.achievements || {}) };
+  p.adminUnlocked = true;
+}
+
+export function adminUnlockAll() {
+  if (!isAdmin()) return false;
+  update(p => { applyAdminUnlockToObj(p); });
+  saveNow();
+  return true;
+}
+
+export function adminGiveBones(amount = 100000) {
+  if (!isAdmin()) return false;
+  update(p => { p.bones = Math.max(0, (p.bones || 0) + amount); p.stats.bonesTotal += Math.max(0, amount); });
+  return true;
+}
+
+export function adminCompleteMissions() {
+  if (!isAdmin()) return false;
+  ensureDaily();
+  update(p => {
+    if (p.daily?.missions) {
+      for (const m of p.daily.missions) m.progress = m.goal;
+    }
+  });
+  return true;
+}
+
+export function adminResetTestMode() {
+  if (!isAdmin()) return false;
+  update(p => {
+    const f = freshProfile();
+    p.bones = 300;
+    p.dogs = ['dachshund']; p.dog = 'dachshund'; p.skins = { dachshund: [0] }; p.skinSel = {};
+    p.weapons = { sausage_launcher: 1, pistol: 1 }; p.weapon = 'sausage_launcher';
+    p.perms = {}; p.hats = ['none']; p.hat = 'none'; p.maps = ['park'];
+    p.daily = f.daily;
+    p.adminUnlocked = true; // mantém flag para não auto-sobrescrever até clicar em Desbloquear Tudo
+  });
+  saveNow();
+  return true;
 }
 
 function load() {
@@ -131,14 +187,18 @@ export async function syncFromServer() {
         m.id = user.uid;
         if (!m.name) m.name = defaultNameForUser(user);
         m.account = acc;
+        const needGrant = acc.admin && !m.adminUnlocked;
+        if (needGrant) { applyAdminUnlockToObj(m); m.updatedAt = Date.now(); }
         try { localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* */ }
         profile.set(m);
+        if (needGrant) await pushServer(m);
         lastCloudSave = cloud.updatedAt || Date.now();
         cloudState.set({ last: lastCloudSave, ok: true, err: null, saving: false });
         return 'server';
       }
     }
     const m = { ...p, id: user.uid, account: acc, name: p.name || defaultNameForUser(user) };
+    if (acc.admin && !m.adminUnlocked) { applyAdminUnlockToObj(m); m.updatedAt = Date.now(); }
     try { localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* */ }
     profile.set(m);
     await pushServer(m);
@@ -184,8 +244,11 @@ async function finalizeSignIn(user, mode = 'login') {
     m.id = user.uid;
     if (!m.name) m.name = defaultNameForUser(user);
     m.account = acc;
+    const needGrant = acc.admin && !m.adminUnlocked;
+    if (needGrant) { applyAdminUnlockToObj(m); m.updatedAt = Date.now(); }
     try { localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* */ }
     profile.set(m);
+    if (needGrant) await pushServer(m);
     lastCloudSave = cloud.updatedAt || Date.now();
     cloudState.set({ last: lastCloudSave, ok: true, err: null, saving: false });
     return { ok: true, username: acc.username, email: acc.email, loadedCloud: true };
@@ -194,8 +257,9 @@ async function finalizeSignIn(user, mode = 'login') {
   const m = migrate(local);
   m.id = user.uid;
   if (!m.name) m.name = defaultNameForUser(user);
-  m.updatedAt = Date.now();
   m.account = acc;
+  if (acc.admin && !m.adminUnlocked) applyAdminUnlockToObj(m);
+  m.updatedAt = Date.now();
   try { localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* */ }
   profile.set(m);
   await pushServer(m);

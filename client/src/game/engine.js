@@ -15,7 +15,7 @@ import { BOSS_MAP } from '../../../shared/data/cats.js';
 import { EVENTS } from '../../../shared/data/meta.js';
 import { readEnemies, readProjectiles, readPickups, readZones, readAllies, PHASES } from '../../../shared/sim/snapshot.js';
 import { ui, toast, banner } from '../state/store.js';
-import { profile, loadout, applyRun, setSetting, pendingClaims } from '../state/profile.js';
+import { profile, loadout, applyRun, setSetting, pendingClaims, isAdmin } from '../state/profile.js';
 import { netState, on, send, netMode } from './net.js';
 
 const STEP = 1 / 60;
@@ -54,12 +54,24 @@ export class Engine {
     initAudio();
     if (k === 'Escape') {
       const st = ui.get();
+      if (st.adminHud) { ui.set({ adminHud: false }); return; }
       if (st.screen === 'game' && !st.over) ui.set({ paused: !st.paused });
       else if (st.menu) ui.set({ menu: null });
     }
     if (k === 'KeyF' && ui.get().screen === 'game') {
       this.cycleFireMode();
     }
+    if (k === 'F2' && ui.get().screen === 'game' && isAdmin()) {
+      sfx('click');
+      ui.set({ adminHud: !ui.get().adminHud });
+    }
+  }
+
+  adminCmd(cmd, arg) {
+    if (!isAdmin() || !this.scene) return;
+    sfx('click');
+    if (this.scene.kind === 'solo') this.scene.world.adminCmd('me', cmd, arg);
+    else if (this.scene.kind === 'online') send({ t: 'admin', cmd, arg });
   }
 
   cycleFireMode() {
@@ -105,27 +117,27 @@ export class Engine {
 
   startTitle() {
     this.scene = new TitleScene(this);
-    ui.set({ screen: 'title', menu: null, over: null, cards: null, paused: false, hud: null, mode: null, prompt: null });
+    ui.set({ screen: 'title', menu: null, over: null, cards: null, paused: false, hud: null, mode: null, prompt: null, adminHud: false });
     playMusic('lobby');
   }
 
   startHub() {
     this.scene = new HubScene(this);
-    ui.set({ screen: 'hub', over: null, cards: null, paused: false, hud: null, mode: null });
+    ui.set({ screen: 'hub', over: null, cards: null, paused: false, hud: null, mode: null, adminHud: false });
     playMusic('lobby');
   }
 
   startSolo(mapId, eventId = null) {
     initAudio();
     this.scene = new LocalGame(this, mapId, eventId);
-    ui.set({ screen: 'game', menu: null, prompt: null, over: null, cards: null, paused: false, mode: 'solo' });
+    ui.set({ screen: 'game', menu: null, prompt: null, over: null, cards: null, paused: false, mode: 'solo', adminHud: false });
     playMusic('battle');
   }
 
   startOnline(msg) {
     initAudio();
     this.scene = new OnlineGame(this, msg);
-    ui.set({ screen: 'game', menu: null, prompt: null, over: null, cards: null, paused: false, mode: 'online' });
+    ui.set({ screen: 'game', menu: null, prompt: null, over: null, cards: null, paused: false, mode: 'online', adminHud: false });
     playMusic('battle');
     if (msg.rejoin) toast('Reconectado à partida!', '#60ff90');
   }
@@ -524,6 +536,7 @@ function buildHud(view, me, extra) {
     players: view.players.map(p => ({ id: p.id, name: p.name, dogId: p.dogId, hp: Math.round(p.hp), maxHp: p.maxHp, down: !!p.down, dead: !!p.dead, connected: p.connected !== 0 && p.connected !== false, me: p === me })),
     crate: extra.crate, storm: !!view.storm, ping: extra.ping, online: extra.online, mapName: extra.mapName, eventName: extra.eventName,
     fireMode: profile.get().settings.fireMode || 'manual',
+    godMode: !!(me.godMode || me.god), superDmg: !!(me.superDmg || me.sdmg), noCd: !!(me.noCd || me.nocd),
   };
 }
 
@@ -713,7 +726,7 @@ class OnlineGame {
       const P = L.s.P.find(p => p.id === this.myId);
       if (P) {
         for (const k of ['hp', 'maxHp', 'down', 'dead', 'level', 'xp', 'xpNext', 'bones', 'kills', 'score', 'pend', 'abilityCd', 'abilityMax', 'shieldT', 'jumpT',
-          'vortexT', 'spinT', 'hoseT', 'trailT', 'flashT', 'invulnT', 'downT', 'reviveP', 'weaponId', 'wl', 'ev', 'speed', 'dodgeCdMul', 'buffs', 'dogId', 'skin', 'hat', 'collar', 'name']) me[k] = P[k];
+          'vortexT', 'spinT', 'hoseT', 'trailT', 'flashT', 'invulnT', 'downT', 'reviveP', 'weaponId', 'wl', 'ev', 'speed', 'dodgeCdMul', 'buffs', 'dogId', 'skin', 'hat', 'collar', 'name', 'god', 'sdmg', 'nocd']) me[k] = P[k];
         me.down = !!P.down; me.dead = !!P.dead;
         me.weapon = me.weapon || {}; me.weapon.slowMove = WEAPON_MAP[P.weaponId]?.slowMove;
         if (this.lastTp !== null && P.tp !== this.lastTp) { me.x = P.x; me.y = P.y; }

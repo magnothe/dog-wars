@@ -377,6 +377,21 @@ kbd { font-family: var(--title); font-size: 8px; background: #3a2654; border: 2p
 .auth-sep { display: flex; align-items: center; gap: 8px; color: var(--muted); font-family: var(--title); font-size: 8px; margin: 6px 0 2px; }
 .auth-sep::before, .auth-sep::after { content: ''; flex: 1; height: 2px; background: var(--edge); }
 .auth-links { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; font-size: 18px; }
+.admin-tag { display: inline-flex; align-items: center; gap: 3px; font-family: var(--title); font-size: 8px; background: linear-gradient(180deg, #ffe478, #e09010); color: #1a0f04; text-shadow: none; padding: 2px 6px; border: 2px solid #120a1c; margin-left: 6px; vertical-align: middle; }
+.admin-tb-btn { border-color: #ffd040 !important; color: #ffe888 !important; }
+.admin-panel { display: flex; flex-direction: column; gap: 10px; }
+.admin-sec { display: flex; flex-direction: column; gap: 8px; }
+.admin-sec > b { font-family: var(--title); font-size: 10px; color: var(--gold); }
+.admin-selects { display: flex; flex-direction: column; gap: 8px; }
+.admin-selects label { display: flex; flex-direction: column; gap: 4px; font-family: var(--title); font-size: 9px; color: var(--gold); }
+.admin-qbtn { background: linear-gradient(180deg, #ffe068, #d88410) !important; color: #1b1006 !important; text-shadow: none !important; border-color: #fff2a0 !important; font-weight: bold; }
+.admin-qbtn.on { box-shadow: 0 0 12px rgba(255, 215, 64, 0.85); }
+.admin-hud-panel { position: fixed; top: 72px; right: 14px; width: min(390px, 94vw); z-index: 60; pointer-events: auto; }
+.admin-hud-body { padding: 10px; display: flex; flex-direction: column; gap: 7px; }
+.admin-hud-row { display: flex; gap: 6px; flex-wrap: wrap; }
+.admin-hud-row .btn { flex: 1; min-width: 96px; }
+.admin-hud-selects { display: flex; gap: 6px; flex-wrap: wrap; }
+.admin-hud-selects select { flex: 1; min-width: 140px; font-size: 16px; padding: 4px 6px; background: #160c24; color: #fff; border: 2px solid var(--edge); }
 .account-panel { display: flex; flex-direction: column; gap: 8px; }
 .account-panel > b { font-family: var(--title); font-size: 10px; color: var(--gold); }
 .fire-modes { display: flex; flex-direction: column; gap: 4px; }

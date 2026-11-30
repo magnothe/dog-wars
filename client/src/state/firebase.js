@@ -62,6 +62,11 @@ export function onAuthChange(fn) {
   return () => authListeners.delete(fn);
 }
 
+export const ADMIN_EMAILS = ['magnothefilho@gmail.com'];
+export function isAdminEmail(email) {
+  return ADMIN_EMAILS.includes(String(email || '').trim().toLowerCase());
+}
+
 export function userToAccount(user) {
   if (!user) return null;
   const provider = user.providerData?.[0]?.providerId || 'password';
@@ -72,6 +77,7 @@ export function userToAccount(user) {
     username,
     photoURL: user.photoURL || null,
     provider,
+    admin: isAdminEmail(user.email),
   };
 }
 

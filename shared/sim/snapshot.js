@@ -48,7 +48,7 @@ export function makeSnapshot(w) {
       bones: R(p.bones), kills: p.kills, score: R(p.score), pend: p.pendingPicks, cards: p.cards, tp: p.tp, dashSeq: p.dashSeq || 0,
       dashSpeed: p.dashSpeed, dashDir: p.dashT > 0 ? p.dashDir : null, ev: p.evolved, buffs: compactBuffs(p.buffs), speed: R(p.speed),
       dodgeCdMul: p.dodgeCdMul, connected: p.connected ? 1 : 0, wl: p.weaponLevel, taken: p.taken.length,
-      shield: p.shieldT > 0 ? 1 : 0,
+      shield: p.shieldT > 0 ? 1 : 0, god: p.godMode ? 1 : 0, sdmg: p.superDmg ? 1 : 0, nocd: p.noCd ? 1 : 0,
     };
     for (const f of PLAYER_FIELDS) o[f] = +(p[f] || 0).toFixed(2);
     return o;

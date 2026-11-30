@@ -111,6 +111,90 @@ export class World {
     else if (a === 'card') this.chooseCard(p, arg | 0);
   }
 
+  adminCmd(id, cmd, arg) {
+    const p = this.getPlayer(id);
+    if (!p || this.over) return;
+    switch (cmd) {
+      case 'god':
+        p.godMode = !p.godMode;
+        this.emit({ type: 'msg', pid: p.id, text: p.godMode ? '👑 MODO DEUS ATIVADO!' : 'Modo Deus desativado', color: '#ffd040' });
+        break;
+      case 'superDmg':
+        p.superDmg = !p.superDmg;
+        this.emit({ type: 'msg', pid: p.id, text: p.superDmg ? '👑 SUPER DANO (12X) ATIVADO!' : 'Super Dano desativado', color: '#ff8040' });
+        break;
+      case 'noCd':
+        p.noCd = !p.noCd;
+        if (p.noCd) { p.abilityCd = 0; p.dodgeCd = 0; }
+        this.emit({ type: 'msg', pid: p.id, text: p.noCd ? '👑 HABILIDADE INFINITA ATIVADA!' : 'Recarga normal', color: '#80e8ff' });
+        break;
+      case 'heal':
+        for (const q of this.players) {
+          if (q.down || q.dead) this.revivePlayer(q, p, 1);
+          else this.healPlayer(q, q.maxHp);
+        }
+        this.emit({ type: 'msg', pid: p.id, text: '👑 VIDA 100% RESTAURADA!', color: '#60ff90' });
+        break;
+      case 'evolve': {
+        const w = WEAPON_MAP[p.weaponId];
+        if (w?.evo && !p.evolved.includes(p.weaponId)) {
+          p.evolved.push(p.weaponId);
+          p.evolutions++;
+          computeStats(p, this.ev);
+          this.emit({ type: 'msg', pid: p.id, text: `👑 EVOLUÇÃO: ${w.evo.name.toUpperCase()}!`, color: '#ff4f8b', big: true });
+          this.emit({ type: 'sfx', s: 'evolve', x: p.x, y: p.y });
+        }
+        break;
+      }
+      case 'card':
+        p.pendingPicks++;
+        this.offerCards(p);
+        break;
+      case 'nuke':
+        for (const e of [...this.enemies]) if (!e.dead) this.killEnemy(e, p);
+        this.emit({ type: 'shake', v: 12 });
+        break;
+      case 'skipWave':
+        this.spawnQueue = [];
+        for (const e of [...this.enemies]) if (!e.dead) this.killEnemy(e, p);
+        if (this.phase === 'countdown') this.countdown = 0;
+        else if (this.phase === 'combat') this.clearWave();
+        break;
+      case 'jump5':
+        this.wave += 4;
+        this.spawnQueue = [];
+        for (const e of [...this.enemies]) if (!e.dead) this.killEnemy(e, p);
+        if (this.phase === 'combat') this.clearWave();
+        else { this.phase = 'countdown'; this.countdown = 0.1; }
+        break;
+      case 'spawnBoss': {
+        const bType = String(arg || 'rei_maine');
+        const s = this.farSpawn(100);
+        this.spawnEnemy(bType, s.x, s.y);
+        break;
+      }
+      case 'setWeapon':
+        if (WEAPON_MAP[arg]) {
+          p.weaponId = arg;
+          p.weaponLevel = 5;
+          computeStats(p, this.ev);
+          p.fireCd = 0;
+          this.emit({ type: 'msg', pid: p.id, text: `👑 ARMA: ${WEAPON_MAP[arg].name.toUpperCase()} ★5`, color: '#ffd040' });
+        }
+        break;
+      case 'setDog':
+        if (DOG_MAP[arg]) {
+          p.dogId = arg;
+          computeStats(p, this.ev);
+          p.hp = p.maxHp;
+          p.abilityCd = 0;
+          this.emit({ type: 'msg', pid: p.id, text: `👑 RAÇA: ${DOG_MAP[arg].name.toUpperCase()}`, color: '#80ffb0' });
+        }
+        break;
+      default: break;
+    }
+  }
+
   useAbility(p) {
     if (p.down || p.dead || p.abilityCd > 0) return false;
     const dog = DOG_MAP[p.dogId];
@@ -161,7 +245,7 @@ export class World {
   }
 
   damagePlayer(p, amount, src) {
-    if (p.down || p.dead || this.over) return false;
+    if (p.down || p.dead || this.over || p.godMode) return false;
     if (p.invulnT > 0 || p.dodgeT > 0 || p.vortexT > 0 || p.jumpT > 0) return false;
     if (p.shieldT > 0) { this.emit({ type: 'shield', x: p.x, y: p.y }); p.invulnT = 0.3; return false; }
     const dmg = amount * (1 - p.armor);
@@ -435,7 +519,7 @@ export class World {
     const w = p.weapon;
     const extra = p.mods.proj;
     const count = (w.count || 1) + extra;
-    const dmgMul = p.dmgMul * (p.buffs.dmg > 0 ? (p.buffs.dmgMul || 1.4) : 1);
+    const dmgMul = p.dmgMul * (p.buffs.dmg > 0 ? (p.buffs.dmgMul || 1.4) : 1) * (p.superDmg ? 12 : 1);
     const range = w.range * p.rangeMul;
     const size = (w.size || 1) * (1 + p.mods.psize);
     const baseA = p.aim;
@@ -935,6 +1019,7 @@ export class World {
       const inp = this.inputs.get(p.id);
       tickPlayerTimers(p, dt);
       p.abilityCd = Math.max(0, p.abilityCd - dt);
+      if (p.noCd) { p.abilityCd = 0; p.dodgeCd = 0; }
       if (p.down) {
         p.downT -= dt;
         // reviver: um aliado vivo encostado
