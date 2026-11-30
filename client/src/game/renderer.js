@@ -12,6 +12,15 @@ import { sfx, setListener } from './audio.js';
 const TAU = Math.PI * 2;
 const idHash = id => { let h = 0; const s = String(id); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); };
 
+// Quadros de morte aproveitáveis de cada folha. null = quadros quebrados na folha -> usa a morte própria do renderizador.
+const DIE_FRAMES = {
+  maine_coon: null,          // a folha só tem 2 quadros e um deles é um recorte errado
+  sphynx: null,              // só sobrou o contorno no recorte
+  malhado: [0, 1, 2, 3, 5, 6], // quadro 4 veio em pedaços
+  gato_imperial: [1, 2, 3, 4, 5, 6, 7], // quadro 0 tem o texto "DEFEATED"
+  rainha: [1, 2, 3, 4],      // quadro 0 tem o texto "DEFEAT"
+};
+
 export class Renderer {
   constructor(canvas) {
     this.canvas = canvas;
@@ -365,8 +374,19 @@ export class Renderer {
     const vx = p.vx || 0, vy = p.vy || 0;
     const spd = Math.hypot(vx, vy);
     const moving = !!(p.moving || spd > 10);
-    const targetDir = p.facing < 0 ? -1 : 1;
-    const backpedaling = moving && vx * targetDir < -12;
+    // Estado visual suave por personagem
+    if (!this._dogAnim) this._dogAnim = new Map();
+    let st = this._dogAnim.get(p.id);
+    if (!st) {
+      st = { tilt: 0, turnHop: 0, dustT: 0, lastDir: p.facing < 0 ? -1 : 1, lastVySign: 0, gait: 0 };
+      this._dogAnim.set(p.id, st);
+    }
+    // Para onde o cachorro olha: a direção em que ANDA. Parado e atirando, vira para a mira.
+    // (Antes seguia sempre a mira e ficava virando de lado o tempo todo com o tiro automático.)
+    let targetDir = st.lastDir;
+    if (moving && Math.abs(vx) > 18) targetDir = vx < 0 ? -1 : 1;
+    else if (!moving && (recentShot || p.firing)) targetDir = Math.cos(p.aim || 0) < 0 ? -1 : 1;
+    const backpedaling = false;
 
     let anim = 'idle', fi = 0;
     if (p.dead || p.down) { anim = 'ko'; fi = Math.max(0, count(id, 'ko') - 1); }
@@ -394,13 +414,6 @@ export class Renderer {
       isProc = true;
     }
 
-    // Estado visual suave por personagem (giro A/D + inclinação W/S + poeira)
-    if (!this._dogAnim) this._dogAnim = new Map();
-    let st = this._dogAnim.get(p.id);
-    if (!st) {
-      st = { flipX: targetDir, tilt: 0, turnHop: 0, dustT: 0, lastDir: targetDir, lastVySign: 0 };
-      this._dogAnim.set(p.id, st);
-    }
     if (st.lastDir !== targetDir && !p.down && !p.dead) {
       st.lastDir = targetDir;
       st.turnHop = 1;
@@ -412,11 +425,10 @@ export class Renderer {
       this.part({ x: p.x + (Math.random() - 0.5) * 4, y: p.y, vx: (Math.random() - 0.5) * 18, vy: -vySign * 16, life: 0.26, color: '#e2d2b5', size: 1.9, shape: 'c' });
     } else if (!vySign) st.lastVySign = 0;
 
-    // Interpola giro horizontal (efeito 3D elástico ao virar esquerda/direita)
-    const fk = 1 - Math.exp(-dt * 24);
-    st.flipX += (targetDir - st.flipX) * fk;
-    if (Math.abs(targetDir - st.flipX) < 0.02) st.flipX = targetDir;
-    st.turnHop = Math.max(0, st.turnHop - dt * 8);
+    // Virada instantânea (sem espremer o sprite) com um pulinho elástico
+    st.turnHop = Math.max(0, st.turnHop - dt * 7);
+    const vertical = moving && Math.abs(vy) > Math.abs(vx) * 1.2;
+    st.gait += dt * (moving ? (vertical ? 15 : 13) + (p.buffs && p.buffs.speed ? 5 : 0) : 0);
 
     // Inclinação direcional no espaço local do cão (+X = focinho, -Y = cima/W, +Y = baixo/S):
     // W (vy < 0) gira focinho p/ cima (ângulo negativo); S (vy > 0) gira focinho p/ baixo (ângulo positivo)!
@@ -427,13 +439,12 @@ export class Renderer {
         const ny = Math.max(-1, Math.min(1, vy / refSpd));
         const nx = Math.max(-1, Math.min(1, (vx * targetDir) / refSpd));
         // Forte rotação vertical ao apertar W ou S, suave nas diagonais + leve inclinação de corrida
-        const pureVertBoost = 1 + (1 - Math.min(1, Math.abs(nx))) * 0.38;
-        wantTilt = ny * 0.44 * pureVertBoost + (nx > 0.2 ? 0.06 : nx < -0.2 ? -0.1 : 0);
-        // Balanço vivo das patas durante o galope
-        wantTilt += Math.sin(time * 16 + h) * 0.085;
+        // Inclinação leve para cima/baixo + o corpo "empina" um pouco a cada passada do galope
+        wantTilt = ny * 0.16 + (nx > 0.2 ? 0.04 : 0);
+        wantTilt += Math.sin(st.gait) * 0.05;
       } else {
         // Leve balanço vivo em repouso (nunca fica "congelado")
-        wantTilt = Math.sin(time * 2.4 + h) * 0.03;
+        wantTilt = Math.sin(time * 2.4 + h) * 0.02;
       }
     }
     st.tilt += (wantTilt - st.tilt) * (1 - Math.exp(-dt * 18));
@@ -464,16 +475,19 @@ export class Renderer {
     if (p.invulnT > 0 && !p.dashT && Math.floor(time * 20) % 2 === 0 && p.flashT <= 0) alpha *= 0.55;
 
     const fw = f.w * sc, fh = f.h * sc;
-    const hopLift = st.turnHop * 2.2 + (p.dodgeT > 0 ? Math.sin((1 - p.dodgeT / 0.26) * Math.PI) * 5.5 : 0);
-    const bob = (moving && !p.down ? Math.abs(Math.sin(time * 15 + h)) * 2.4 / this.zoom : 0) + hopLift;
+    const hopLift = Math.sin(st.turnHop * Math.PI) * 2.6 + (p.dodgeT > 0 ? Math.sin((1 - p.dodgeT / 0.26) * Math.PI) * 5.5 : 0);
+    // galope: pulinhos visíveis (maiores andando na vertical, onde o sprite de lado não mostra as patas)
+    const gallop = moving && !p.down ? Math.abs(Math.sin(st.gait)) * (vertical ? 2.2 : 1.3) : 0;
+    const bob = gallop + hopLift;
 
     // Squash & stretch orgânico (galope + respiração quando parado)
     let sx = 1, sy = 1;
     if (!p.down && !p.dead) {
       if (moving) {
-        const stride = Math.cos(time * 30 + h);
-        sx = 1 + stride * 0.065;
-        sy = 1 - stride * 0.065;
+        // estica no ar, achata ao tocar o chão (acompanha o pulinho do galope)
+        const air = Math.abs(Math.sin(st.gait));
+        sx = 1 - air * 0.04 + (1 - air) * 0.05;
+        sy = 1 + air * 0.05 - (1 - air) * 0.05;
       } else {
         const breath = Math.sin(time * 4.2 + h);
         sx = 1 - breath * 0.03;
@@ -499,7 +513,7 @@ export class Renderer {
 
     // Desenho unificado (corpo + flash + coleira + chapéu giram juntos com W/S/A/D e cambalhota!)
     const pivotY = fh * 0.45;
-    const flipMag = Math.abs(st.flipX) < 0.18 ? (st.flipX < 0 ? -0.18 : 0.18) : st.flipX;
+    const flipMag = targetDir * (1 + Math.sin(st.turnHop * Math.PI) * 0.08);
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.translate(x, y - bob - pivotY);
@@ -692,14 +706,41 @@ export class Renderer {
   drawCorpse(ctx, c, dt) {
     c.t += dt;
     const art = catArt(c.type);
-    const n = count(art.id, 'die');
     const wh = catWorldH(c.type) * art.scale * (c.el ? 1.25 : 1);
     const sc = charScale(art.id, 'cat', wh);
-    const dur = c.boss ? 1.4 : 0.55;
-    const f = n ? catFrame(c.type, 'die', Math.min(n - 1, Math.floor((c.t / dur) * n))) : catFrame(c.type, 'hurt', 0);
+    const fade = Math.min(1, c.boss ? Math.max(0, 1 - (c.t - 1.6) / 0.6) : Math.max(0, 1 - (c.t - 0.75) / 0.35));
+    const n = count(art.id, 'die');
+    const list = Object.prototype.hasOwnProperty.call(DIE_FRAMES, art.id) ? DIE_FRAMES[art.id] : Array.from({ length: n }, (_, i) => i);
+    if (list && list.length) {
+      const dur = c.boss ? 1.4 : 0.55;
+      const idx = list[Math.min(list.length - 1, Math.floor((c.t / dur) * list.length))];
+      const f = catFrame(c.type, 'die', idx);
+      if (f) { drawFrame(ctx, f, c.x, c.y, sc, c.flip, fade); return; }
+    }
+    // Morte própria (folhas sem quadros de morte utilizáveis):
+    // achata com o golpe -> pula girando -> cai de barriga pra cima com "x_x" e some em fumaça.
+    const f = catFrame(c.type, 'hurt', 0) || catFrame(c.type, 'run', 0);
     if (!f) return;
-    const fade = c.boss ? Math.max(0, 1 - (c.t - 1.6) / 0.6) : Math.max(0, 1 - (c.t - 0.7) / 0.4);
-    drawFrame(ctx, f, c.x, c.y, sc, c.flip, Math.min(1, fade));
+    if (!c.puffed) { c.puffed = true; this.sprite('fx2', 'smoke', c.x, c.y, { w: wh * 1.6, dur: 0.6, ay: 0.8, alpha: 0.8 }); }
+    const fw = f.w * sc, fh = f.h * sc;
+    const t = c.t;
+    const dir = c.flip ? -1 : 1;
+    let sx = 1, sy = 1, rot = 0, lift = 0;
+    if (t < 0.1) { const k = t / 0.1; sx = 1 + 0.25 * k; sy = 1 - 0.25 * k; }
+    else if (t < 0.42) { const k = (t - 0.1) / 0.32; const e = 1 - (1 - k) * (1 - k); sx = 1.25 - 0.25 * e; sy = 0.75 + 0.25 * e; rot = e * Math.PI * dir; lift = Math.sin(k * Math.PI) * wh * 0.55; }
+    else { rot = Math.PI * dir; const k = Math.min(1, (t - 0.42) / 0.12); sx = 1 + 0.12 * (1 - k); sy = 1 - 0.12 * (1 - k); }
+    ctx.save();
+    ctx.globalAlpha = fade;
+    ctx.translate(c.x, c.y - fh * 0.45 - lift);
+    ctx.rotate(rot);
+    ctx.scale((c.flip ? -1 : 1) * sx, sy);
+    ctx.drawImage(f.img, f.sx || 0, f.sy || 0, f.w, f.h, -fw / 2, -fh / 2, fw, fh);
+    if (t < 0.12) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = fade * 0.7; const wc = f.img instanceof HTMLCanvasElement ? f.img : null; if (wc) ctx.drawImage(whiteOf(wc), -fw / 2, -fh / 2, fw, fh); ctx.globalCompositeOperation = 'source-over'; }
+    ctx.restore();
+    if (t > 0.42) { // olhinhos x_x flutuando
+      ctx.save(); ctx.globalAlpha = fade; ctx.translate(c.x, c.y - fh - 4 - (t - 0.42) * 8); ctx.scale(0.6, 0.6);
+      drawText(ctx, 'X_X', 0, 0, '#ffffff', 1, '#120a18', 'center'); ctx.restore();
+    }
   }
 
   drawAlly(ctx, a, time) {

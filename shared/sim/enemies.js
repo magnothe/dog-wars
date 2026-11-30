@@ -272,7 +272,7 @@ export function contact(w, e, mul) {
     if (d < p.r + e.r + 1) {
       e.atkCd = 0.85;
       if (w.damagePlayer(p, e.dmg * mul, e)) {
-        if (p.mods.thorns) w.damageEnemy(e, p.mods.thorns, p, { noCrit: true });
+        if ((p.capMods || p.mods).thorns) w.damageEnemy(e, (p.capMods || p.mods).thorns, p, { noCrit: true });
         const dd = d || 1;
         w.knock(e, (e.x - p.x) / dd * 90, (e.y - p.y) / dd * 90);
         if (w.rng() < 0.3) w.emit({ type: 'meow', x: e.x, y: e.y, k: 'hiss' });

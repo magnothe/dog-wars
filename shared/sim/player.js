@@ -8,26 +8,33 @@ export const DODGE_CD = 0.85;
 export const PLAYER_R = 6;
 
 // Recalcula atributos a partir do cachorro, cartas (mods), melhorias permanentes (perm) e evento.
+// Teto do total acumulado de cada atributo vindo das cartas da partida (equilíbrio).
+export const CARD_CAPS = { dmg: 1.2, speed: 0.35, rate: 0.9, range: 0.5, hp: 0.8, regen: 3, proj: 2, crit: 0.3, critDmg: 1, luck: 1.5,
+  magnet: 2, pierce: 3, cdr: 0.4, dodgeCdr: 0.45, lifesteal: 4, thorns: 60, armor: 0.3, gold: 1, explosive: 0.24, freeze: 0.18, psize: 0.8, abilityPow: 0.8, reviveSpeed: 1 };
+
 export function computeStats(p, ev = {}) {
   const dog = DOG_MAP[p.dogId] || DOG_MAP.dachshund;
-  const m = p.mods, perm = p.perm || {};
+  const raw = p.mods, perm = p.perm || {};
+  const m = {};
+  for (const k in raw) m[k] = CARD_CAPS[k] !== undefined ? Math.min(raw[k], CARD_CAPS[k]) : raw[k];
+  p.capMods = m;
   const oldMax = p.maxHp || 0;
   p.maxHp = Math.round(dog.hp * (1 + m.hp + (perm.hp || 0) * 0.06) * (ev.hpMul || 1));
   if (oldMax && p.maxHp > oldMax) p.hp += p.maxHp - oldMax;
   p.hp = Math.min(p.hp ?? p.maxHp, p.maxHp);
-  p.speed = dog.speed * (1 + Math.min(m.speed, 1.2) + (perm.speed || 0) * 0.03) * (ev.playerSpeedMul || 1);
+  p.speed = dog.speed * (1 + m.speed + (perm.speed || 0) * 0.03) * (ev.playerSpeedMul || 1);
   p.dmgMul = dog.dmg * (1 + m.dmg + (perm.dmg || 0) * 0.05) * (ev.dmgMul || 1);
-  p.rateMul = dog.fireRate * Math.min(3.2, 1 + m.rate + (perm.rate || 0) * 0.04);
-  p.rangeMul = 1 + Math.min(m.range, 2);
+  p.rateMul = dog.fireRate * (1 + m.rate + (perm.rate || 0) * 0.04);
+  p.rangeMul = 1 + m.range;
   p.weapon = weaponStats(p.weaponId, p.weaponLevel, p.evolved.includes(p.weaponId));
-  p.crit = Math.min(0.75, 0.05 + m.crit + (p.weapon.crit || 0));
+  p.crit = Math.min(0.6, 0.05 + m.crit + (p.weapon.crit || 0));
   p.critDmg = 1.75 + m.critDmg;
   p.regen = m.regen + (perm.regen || 0) * 0.3;
   p.luck = m.luck + (perm.luck || 0) * 0.08;
   p.magnet = 42 * (1 + m.magnet + (perm.magnet || 0) * 0.12);
-  p.cdMul = Math.max(0.35, 1 - m.cdr - (perm.cdr || 0) * 0.04);
-  p.dodgeCdMul = Math.max(0.4, 1 - m.dodgeCdr);
-  p.armor = Math.min(0.6, m.armor);
+  p.cdMul = Math.max(0.5, 1 - m.cdr - (perm.cdr || 0) * 0.04);
+  p.dodgeCdMul = Math.max(0.55, 1 - m.dodgeCdr);
+  p.armor = m.armor;
   p.gold = 1 + m.gold + (perm.gold || 0) * 0.08;
   p.abilityMax = dog.ability.cd * p.cdMul;
   p.r = PLAYER_R;

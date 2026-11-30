@@ -6,12 +6,31 @@ import { WEAPON_MAP, WEAPONS } from '../../../shared/data/weapons.js';
 import { DOG_MAP, DOGS } from '../../../shared/data/dogs.js';
 import { RARITIES } from '../../../shared/data/rarity.js';
 import { Bar, Bones, Btn, Frame, Icon, Portrait, Rarity, WeaponIcon, fmtTime } from './common.jsx';
-import { frameURL } from '../game/atlas.js';
+import { frameURL, frameCanvas } from '../game/atlas.js';
 import { leaveRoom } from '../game/net.js';
 import { FIRE_MODES, FIRE_LABEL } from '../game/engine.js';
 
 const FIRE_SHORT = { manual: 'MANUAL', smart: 'AUTO', always: 'SEMPRE' };
-const CARD_FRAME = { comum: 'card_comum', incomum: 'card_comum', rara: 'card_rara', epica: 'card_epica', lendaria: 'card_lendaria', mitica: 'card_lendaria' };
+const CARD_FRAME = { comum: 'card_comum', incomum: 'card_comum', rara: 'card_rara', epica: 'card_epica', lendaria: 'card_lendaria', mitica: 'card_epica' };
+// Incomum e Mítica não têm moldura própria: recolorimos uma existente (multiplicação de cor preserva o sombreamento).
+const CARD_TINT = { incomum: '#4fd860', mitica: '#ff4f8b' };
+const cardBgCache = {};
+function cardBgURL(rar) {
+  if (cardBgCache[rar] !== undefined) return cardBgCache[rar];
+  const tint = CARD_TINT[rar];
+  if (!tint) return (cardBgCache[rar] = frameURL('ui', CARD_FRAME[rar] || 'card_comum', 0, 420));
+  const src = frameCanvas('ui', CARD_FRAME[rar], 0);
+  if (!src) return (cardBgCache[rar] = null);
+  const c = document.createElement('canvas');
+  c.width = src.width; c.height = src.height;
+  const ctx = c.getContext('2d');
+  ctx.drawImage(src, 0, 0);
+  ctx.globalCompositeOperation = rar === 'mitica' ? 'hue' : 'multiply';
+  ctx.fillStyle = tint; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.globalCompositeOperation = 'destination-in';
+  ctx.drawImage(src, 0, 0);
+  return (cardBgCache[rar] = c.toDataURL());
+}
 
 export function Hud({ engine }) {
   const hud = useStore(ui, s => s.hud);
@@ -188,11 +207,11 @@ function Cards({ engine }) {
           const c = evo ? null : CARD_MAP[id];
           const w = hud && WEAPON_MAP[hud.weaponId];
           const rar = evo ? 'mitica' : c.rarity;
-          const bgUrl = frameURL('ui', CARD_FRAME[rar] || 'card_comum', 0, 420);
+          const bgUrl = cardBgURL(rar);
           return (
             <button key={i} className={`card ${evo ? 'evo' : ''} ${bgUrl ? 'card-art' : ''}`} style={{ '--rc': RARITIES[rar].color, ...(bgUrl ? { backgroundImage: `url(${bgUrl})` } : {}) }} onClick={() => engine.chooseCard(i)}>
               <div className="card-key">{i + 1}</div>
-              <div className="card-rar-top" style={{ color: RARITIES[rar].color }}>{RARITIES[rar].name.toUpperCase()}</div>
+              <div className={`card-rar-top rar-${rar}`}>{RARITIES[rar].name.toUpperCase()}</div>
               <div className="card-icon">{evo ? <WeaponIcon id={hud.weaponId} variant="mitica" size={62} /> : <Icon name={c.icon} size={50} />}</div>
               <div className="card-name">{evo ? `EVOLUÇÃO: ${w?.evo?.name}` : c.name}</div>
               {!bgUrl && <Rarity r={rar} />}

@@ -201,7 +201,7 @@ export class World {
     const fn = ABILITIES[dog.ability.id];
     if (!fn) return false;
     const hadDash = p.dashT > 0;
-    fn(this, p, 1 + p.mods.abilityPow);
+    fn(this, p, 1 + (p.capMods || p.mods).abilityPow);
     if (p.dashT > 0 && !hadDash) p.dashSeq = (p.dashSeq || 0) + 1;
     p.abilityCd = p.abilityMax;
     p.abilitiesUsed++;
@@ -410,7 +410,7 @@ export class World {
     if (p) {
       p.kills++; p.score += pts;
       p.killsByType[e.type] = (p.killsByType[e.type] || 0) + 1;
-      if (p.mods.lifesteal) this.healPlayer(p, p.mods.lifesteal);
+      if ((p.capMods || p.mods).lifesteal) this.healPlayer(p, (p.capMods || p.mods).lifesteal);
     }
     // drops
     const boneVal = def.bones * (1 + this.wave * 0.035) * (e.elite ? 4 : 1);
@@ -517,11 +517,11 @@ export class World {
 
   firePlayer(p) {
     const w = p.weapon;
-    const extra = p.mods.proj;
+    const extra = (p.capMods || p.mods).proj;
     const count = (w.count || 1) + extra;
     const dmgMul = p.dmgMul * (p.buffs.dmg > 0 ? (p.buffs.dmgMul || 1.4) : 1) * (p.superDmg ? 12 : 1);
     const range = w.range * p.rangeMul;
-    const size = (w.size || 1) * (1 + p.mods.psize);
+    const size = (w.size || 1) * (1 + (p.capMods || p.mods).psize);
     const baseA = p.aim;
     let side = 0;
     if (w.dual) { p.dualSide = -p.dualSide; side = p.dualSide * 4; }
@@ -535,11 +535,11 @@ export class World {
       const ox = Math.cos(baseA) * 10 - Math.sin(baseA) * side, oy = Math.sin(baseA) * 10 + Math.cos(baseA) * side - 3;
       this.spawnProj({
         owner: 'p', pid: p.id, kind: w.kind, x: p.x + ox, y: p.y + oy, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed,
-        dmg: w.dmg * dmgMul, life: range / w.speed, r: 3 * size, pierce: (w.pierce || 0) + p.mods.pierce, bounce: w.bounce || 0,
+        dmg: w.dmg * dmgMul, life: range / w.speed, r: 3 * size, pierce: (w.pierce || 0) + (p.capMods || p.mods).pierce, bounce: w.bounce || 0,
         explode: w.explode ? { ...w.explode, dmg: w.explode.dmg * dmgMul } : null, slip: w.slip, bubble: w.bubble, boomerang: w.boomerang,
         cloud: w.cloud ? { ...w.cloud, dps: w.cloud.dps * dmgMul } : null, burn: w.burn ? { ...w.burn, dps: w.burn.dps * dmgMul } : null,
         homing: w.homing, knock: w.knock, split: w.split, accel: w.accel, grow: w.grow, stun: w.stun, trail: w.trail,
-        hitExplode: w.hitExplode, freeze: p.mods.freeze, explosive: p.mods.explosive, rar: w.rarity, blue: w.blue,
+        hitExplode: w.hitExplode, freeze: (p.capMods || p.mods).freeze, explosive: (p.capMods || p.mods).explosive, rar: w.rarity, blue: w.blue,
       });
     }
     this.emit({ type: 'shoot', pid: p.id, w: p.weaponId, x: p.x, y: p.y, a: baseA, ev: w.evolved ? 1 : 0 });
@@ -1026,8 +1026,8 @@ export class World {
         let reviver = null;
         for (const q of this.players) if (q !== p && !q.down && !q.dead && Math.hypot(q.x - p.x, q.y - p.y) < 28) { reviver = q; break; }
         if (reviver) {
-          p.reviveP += dt / (2.6 / (1 + reviver.mods.reviveSpeed));
-          if (p.reviveP >= 1) this.revivePlayer(p, reviver, 0.4 + reviver.mods.reviveSpeed * 0.2);
+          p.reviveP += dt / (2.6 / (1 + (reviver.capMods || reviver.mods).reviveSpeed));
+          if (p.reviveP >= 1) this.revivePlayer(p, reviver, 0.4 + (reviver.capMods || reviver.mods).reviveSpeed * 0.2);
         } else p.reviveP = Math.max(0, p.reviveP - dt * 0.5);
         if (p.down && p.downT <= 0) { p.down = false; p.dead = true; this.emit({ type: 'dead', pid: p.id, x: p.x, y: p.y }); }
         continue;

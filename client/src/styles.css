@@ -680,3 +680,15 @@ kbd { font-family: var(--title); font-size: 8px; background: #3a2654; border: 2p
   .grid.dogs, .grid.weapons, .grid.hats { max-height: 62dvh; }
   .pet-preview canvas { max-height: 110px; width: auto !important; }
 }
+
+/* ---- cartas: texto legível sobre qualquer moldura (o nome não usa mais a cor da raridade) ---- */
+.card.card-art .card-name { color: #ffffff; font-family: var(--title);
+  text-shadow: 2px 0 0 #120a18, -2px 0 0 #120a18, 0 2px 0 #120a18, 0 -2px 0 #120a18, 2px 2px 0 #120a18; }
+.card.card-art .card-desc { color: #fff6dc; text-shadow: 2px 2px 0 #120a18, -1px -1px 0 #120a18; }
+.card.card-art .card-rar-top { color: #fff; text-shadow: 1px 1px 0 #000; border: 2px solid #120a18; border-radius: 2px; }
+.card-rar-top.rar-comum { background: #7a7a86; }
+.card-rar-top.rar-incomum { background: #2f9a3e; }
+.card-rar-top.rar-rara { background: #2470c8; }
+.card-rar-top.rar-epica { background: #8a3ad0; }
+.card-rar-top.rar-lendaria { background: #d08a10; }
+.card-rar-top.rar-mitica { background: linear-gradient(90deg, #ff4f8b, #ffb020, #4fd860, #40a8ff, #b05aff); }
