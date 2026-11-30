@@ -692,3 +692,52 @@ kbd { font-family: var(--title); font-size: 8px; background: #3a2654; border: 2p
 .card-rar-top.rar-epica { background: #8a3ad0; }
 .card-rar-top.rar-lendaria { background: #d08a10; }
 .card-rar-top.rar-mitica { background: linear-gradient(90deg, #ff4f8b, #ffb020, #4fd860, #40a8ff, #b05aff); }
+
+/* ================= HUD v2: cantos empilhados + escala única (--hs) =================
+   Cada canto é uma coluna; nada depende de "top" fixo entre painéis, então não há sobreposição.
+   A escala é calculada no Hud.jsx (hudLayout) conforme largura/altura/orientação da tela. */
+.hud .hud-tl { position: absolute; top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left));
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px; transform: scale(var(--hs, 1)); transform-origin: top left; }
+.hud .hud-tl > .hud-player, .hud .hud-tl > .hud-loadout { position: static !important; top: auto !important; left: auto !important; }
+.hud .hud-tl > .hud-player { width: 340px !important; padding: 7px 9px !important; gap: 10px !important; align-items: center; }
+.hud .hud-tl .hud-player img.portrait { width: 62px !important; height: 62px !important; flex: none; }
+.hud .hud-tl .hud-bars { min-width: 0; flex: 1; }
+.hud .hud-tl .ornate-hp, .hud .hud-tl .ornate-xp { display: block !important; width: 100%; }
+.hud .hud-tl .ornate-hp-head { font-size: 9px !important; }
+.hud .hud-tl .ornate-hp-txt { font-size: 8px !important; }
+.hud .hud-tl .ornate-xp-top, .hud .hud-tl .ornate-xp-txt { font-size: 7px !important; }
+.hud .hud-tl > .hud-loadout { display: flex; gap: 8px !important; align-items: stretch; }
+.hud .hud-tl .hud-weapon { min-width: 0 !important; width: 214px; padding: 6px 8px !important; gap: 8px !important; }
+.hud .hud-tl .hud-weapon img { width: 50px !important; height: 50px !important; flex: none; }
+.hud .hud-tl .wname { max-width: 140px; font-size: 9px; line-height: 1.3; }
+.hud .hud-tl .hud-skill { display: grid !important; width: 64px !important; }
+.hud .hud-tl .hud-skill.small { width: 52px !important; }
+
+.hud .hud-right-top { position: absolute !important; top: max(8px, env(safe-area-inset-top)) !important; right: max(8px, env(safe-area-inset-right)) !important;
+  display: flex !important; flex-direction: column !important; align-items: flex-end !important; gap: 6px !important;
+  transform: scale(var(--hs, 1)); transform-origin: top right; }
+.hud .hud-right-top .hud-quick { flex-direction: row !important; gap: 6px !important; }
+.hud .hud-right-top .hud-qbtn { font-size: 10px !important; padding: 8px 11px !important; }
+.hud .hud-right-top .hud-score { font-size: 12px !important; min-width: 180px !important; padding: 8px 10px !important; gap: 4px !important; }
+.hud .hud-right-top .hud-score img { width: 20px !important; height: 20px !important; }
+.hud .hud-right-top .hud-team { position: static !important; top: auto !important; right: auto !important; width: 240px !important; }
+
+.hud .hud-tc { position: absolute; top: max(8px, env(safe-area-inset-top)); left: 50%; display: flex; flex-direction: column; align-items: center; gap: 8px;
+  transform: translateX(-50%) scale(var(--hs, 1)); transform-origin: top center; pointer-events: none; }
+.hud .hud-tc > * { pointer-events: auto; }
+.hud .hud-tc > .hud-wave, .hud .hud-tc > .boss-bar { position: static !important; transform: none !important; top: auto !important; left: auto !important; }
+.hud .hud-tc > .hud-wave { width: auto !important; white-space: nowrap; }
+.hud .hud-tc .wave-n { font-size: 24px !important; }
+.hud .hud-tc .wave-sub { font-size: 22px !important; }
+.hud .hud-tc > .boss-bar, .hud .hud-tc > .boss-bar.ornate-boss { width: 560px !important; min-height: 84px !important; padding: 14px 26px 16px 20px !important; }
+.hud .hud-tc > .boss-bar img.portrait { width: 54px !important; height: 54px !important; }
+
+/* celular em pé: os dois cantos ocupam o topo, então onda/chefe descem para baixo deles */
+.hud.hud-portrait .hud-tc { top: calc(max(8px, env(safe-area-inset-top)) + var(--hs, 1) * 250px); }
+.hud.hud-portrait .hud-tc { top: calc(max(8px, env(safe-area-inset-top)) + var(--hs, 1) * 262px); }
+.hud.hud-portrait .hud-tc > .boss-bar, .hud.hud-portrait .hud-tc > .boss-bar.ornate-boss { width: 600px !important; }
+
+/* telas de toque já têm botões grandes de habilidade/esquiva: esconde os pequenos do HUD */
+@media (pointer: coarse) {
+  .hud .hud-tl .hud-skill { display: none !important; }
+}

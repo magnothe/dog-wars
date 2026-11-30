@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ui, useStore } from '../state/store.js';
 import { profile, setSetting, isAdmin } from '../state/profile.js';
 import { CARD_MAP } from '../../../shared/data/upgrades.js';
@@ -32,7 +32,26 @@ function cardBgURL(rar) {
   return (cardBgCache[rar] = c.toDataURL());
 }
 
+// Escala do HUD conforme a tela: tudo é desenhado no tamanho de referência e escalado como um bloco,
+// assim os painéis nunca se sobrepõem em resoluções diferentes.
+function hudLayout() {
+  const w = window.innerWidth, h = window.innerHeight;
+  const portrait = h > w * 1.1;
+  const scale = portrait ? Math.max(0.5, Math.min(0.8, w / 700)) : Math.max(0.55, Math.min(1.2, Math.min(w / 1280, h / 760)));
+  return { scale, portrait };
+}
+function useHudLayout() {
+  const [l, setL] = useState(hudLayout);
+  useEffect(() => {
+    const on = () => setL(hudLayout());
+    addEventListener('resize', on); addEventListener('orientationchange', on);
+    return () => { removeEventListener('resize', on); removeEventListener('orientationchange', on); };
+  }, []);
+  return l;
+}
+
 export function Hud({ engine }) {
+  const layout = useHudLayout();
   const hud = useStore(ui, s => s.hud);
   const mode = useStore(ui, s => s.mode);
   const adminHud = useStore(ui, s => s.adminHud);
@@ -51,8 +70,9 @@ export function Hud({ engine }) {
   const ringUrl = frameURL('hud', 'ring_cd', 0, 128);
   const trigger = code => () => engine?.input?.trigger(code);
   return (
-    <div className="hud">
-      {/* jogador */}
+    <div className={`hud ${layout.portrait ? 'hud-portrait' : 'hud-landscape'}`} style={{ '--hs': layout.scale }}>
+      {/* canto superior esquerdo: jogador + arma/habilidades empilhados */}
+      <div className="hud-tl">
       <div className="hud-player frame-mini">
         <Portrait id={hud.dogId} size={62} />
         <div className="hud-bars">
@@ -113,7 +133,9 @@ export function Hud({ engine }) {
           <div className="key">SHIFT</div>
         </div>
       </div>
-      {/* onda */}
+      </div>
+      {/* centro: onda + chefe empilhados */}
+      <div className="hud-tc">
       <div className="hud-wave">
         <div className="wave-n"><Icon name="flag" size={26} /> ONDA {hud.wave || 0}</div>
         {hud.phase === 'combat' && <div className="wave-sub">Gatos restantes: <b>{hud.remaining}</b></div>}
@@ -132,6 +154,7 @@ export function Hud({ engine }) {
           </div>
         </div>
       )}
+      </div>
       {/* placar + botões rápidos p/ mobile e desktop */}
       <div className="hud-right-top">
         <div className="hud-quick">
@@ -154,21 +177,21 @@ export function Hud({ engine }) {
           <div><Icon name="clock" size={22} /> {fmtTime(hud.time || 0)}</div>
           {hud.online && <div className="ping" style={{ color: hud.ping < 80 ? '#60ff80' : hud.ping < 160 ? '#ffd040' : '#ff6060' }}><Icon name="wifi" size={18} /> {hud.ping}ms</div>}
         </div>
-      </div>
-      {mode === 'online' && hud.players.length > 1 && (
-        <div className="hud-team">
-          {hud.players.filter(p => !p.me).map(p => (
-            <div key={p.id} className={`team-row ${p.down ? 'down' : ''} ${p.dead ? 'dead' : ''}`}>
-              <Portrait id={p.dogId} size={30} />
-              <div style={{ flex: 1 }}>
-                <div className="tname">{p.name} {!p.connected && <span style={{ color: '#ff6060' }}>(desconectado)</span>} {p.down && <span style={{ color: '#ff6060' }}><Icon name="revive" size={16} /> CAÍDO!</span>}</div>
-                <Bar value={p.hp} max={p.maxHp} h={6} color="#4ae070" />
+        {mode === 'online' && hud.players.length > 1 && (
+          <div className="hud-team">
+            {hud.players.filter(p => !p.me).map(p => (
+              <div key={p.id} className={`team-row ${p.down ? 'down' : ''} ${p.dead ? 'dead' : ''}`}>
+                <Portrait id={p.dogId} size={30} />
+                <div style={{ flex: 1 }}>
+                  <div className="tname">{p.name} {!p.connected && <span style={{ color: '#ff6060' }}>(desconectado)</span>} {p.down && <span style={{ color: '#ff6060' }}><Icon name="revive" size={16} /> CAÍDO!</span>}</div>
+                  <Bar value={p.hp} max={p.maxHp} h={6} color="#4ae070" />
+                </div>
+                <span className="ping-sm" style={{ color: (p.ping || 0) < 80 ? '#60ff80' : (p.ping || 0) < 160 ? '#ffd040' : '#ff6060' }}>{signal(p.ping || 0)}</span>
               </div>
-              <span className="ping-sm" style={{ color: (p.ping || 0) < 80 ? '#60ff80' : (p.ping || 0) < 160 ? '#ffd040' : '#ff6060' }}>{signal(p.ping || 0)}</span>
-            </div>
-          ))}
-        </div>
-      )}
+            ))}
+          </div>
+        )}
+      </div>
       {hud.crate && (
         <div className="crate-prompt frame-mini" style={{ borderColor: RARITIES[hud.crate.rarity]?.color, cursor: 'pointer' }} onClick={trigger('KeyE')}>
           <WeaponIcon id={hud.crate.wid} size={40} />
