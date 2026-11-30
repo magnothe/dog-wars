@@ -11,6 +11,7 @@ import { leaveRoom } from '../game/net.js';
 import { FIRE_MODES, FIRE_LABEL } from '../game/engine.js';
 
 const FIRE_SHORT = { manual: 'MANUAL', smart: 'AUTO', always: 'SEMPRE' };
+const CARD_FRAME = { comum: 'card_comum', incomum: 'card_comum', rara: 'card_rara', epica: 'card_epica', lendaria: 'card_lendaria', mitica: 'card_lendaria' };
 
 export function Hud({ engine }) {
   const hud = useStore(ui, s => s.hud);
@@ -20,16 +21,44 @@ export function Hud({ engine }) {
   const abReady = hud.abilityCd <= 0;
   const abPct = hud.abilityMax ? 1 - hud.abilityCd / hud.abilityMax : 1;
   const dgPct = hud.dodgeMax ? 1 - hud.dodgeCd / hud.dodgeMax : 1;
+  const hpPct = hud.maxHp > 0 ? Math.max(0, Math.min(1, hud.hp / hud.maxHp)) : 0;
+  const xpPct = hud.xpNext > 0 ? Math.max(0, Math.min(1, hud.xp / hud.xpNext)) : 0;
+  const hpFrameUrl = frameURL('hud', 'hp_frame', 0, 420);
+  const xpFrameUrl = frameURL('hud', 'xp_frame', 0, 420);
+  const bossFrameUrl = frameURL('hud', 'boss_frame', 0, 560);
+  const ringUrl = frameURL('hud', 'ring_cd', 0, 128);
   const trigger = code => () => engine?.input?.trigger(code);
   return (
     <div className="hud">
       {/* jogador */}
       <div className="hud-player frame-mini">
-        <Portrait id={hud.dogId} size={58} />
+        <Portrait id={hud.dogId} size={62} />
         <div className="hud-bars">
-          <div className="hud-name">{DOG_MAP[hud.dogId]?.name} <span className="lv">NV {hud.level}</span></div>
-          <Bar value={hud.hp} max={hud.maxHp} color={hud.hp / hud.maxHp < 0.3 ? '#ff4a4a' : '#4ae070'} h={14} label={`${hud.hp} / ${hud.maxHp}`} />
-          <Bar value={hud.xp} max={hud.xpNext} color="#40b8ff" h={7} />
+          {hpFrameUrl ? (
+            <div className="ornate-hp" style={{ backgroundImage: `url(${hpFrameUrl})` }}>
+              <div className="ornate-hp-head">{DOG_MAP[hud.dogId]?.name}</div>
+              <div className="ornate-hp-track">
+                <div className="ornate-hp-fill" style={{ width: `${hpPct * 100}%`, background: hpPct < 0.3 ? 'linear-gradient(180deg,#ff5050,#a81424)' : 'linear-gradient(180deg,#ff5a78,#c41e44)' }} />
+                <div className="ornate-hp-txt">{hud.hp} / {hud.maxHp}</div>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="hud-name">{DOG_MAP[hud.dogId]?.name} <span className="lv">NV {hud.level}</span></div>
+              <Bar value={hud.hp} max={hud.maxHp} color={hpPct < 0.3 ? '#ff4a4a' : '#4ae070'} h={14} label={`${hud.hp} / ${hud.maxHp}`} />
+            </>
+          )}
+          {xpFrameUrl ? (
+            <div className="ornate-xp" style={{ backgroundImage: `url(${xpFrameUrl})` }}>
+              <div className="ornate-xp-top"><span>XP • NV {hud.level}</span></div>
+              <div className="ornate-xp-track">
+                <div className="ornate-xp-fill" style={{ width: `${xpPct * 100}%` }} />
+                <div className="ornate-xp-txt">{Math.floor(hud.xp)} / {hud.xpNext}</div>
+              </div>
+            </div>
+          ) : (
+            <Bar value={hud.xp} max={hud.xpNext} color="#40b8ff" h={7} />
+          )}
           <div className="hud-buffs">
             {hud.buffs.rate > 0 && <span className="buff" style={{ color: '#60d0ff' }}>CADÊNCIA</span>}
             {hud.buffs.dmg > 0 && <span className="buff" style={{ color: '#ffd040' }}>DANO+</span>}
@@ -51,6 +80,7 @@ export function Hud({ engine }) {
         </div>
         <div className={`hud-skill frame-mini ${abReady ? 'ready' : ''}`} title={hud.abilityName} onClick={trigger('Space')} style={{ cursor: 'pointer' }}>
           <Portrait id={hud.dogId} anim="special" size={46} />
+          {ringUrl && abReady && <img className="skill-ring" src={ringUrl} alt="" />}
           <div className="cd-cover" style={{ height: `${(1 - abPct) * 100}%` }} />
           {!abReady && <div className="cd-num">{Math.ceil(hud.abilityCd)}</div>}
           <div className="key">ESPAÇO</div>
@@ -63,7 +93,7 @@ export function Hud({ engine }) {
       </div>
       {/* onda */}
       <div className="hud-wave">
-        <div className="wave-n">ONDA {hud.wave || 0}</div>
+        <div className="wave-n"><Icon name="flag" size={26} /> ONDA {hud.wave || 0}</div>
         {hud.phase === 'combat' && <div className="wave-sub">Gatos restantes: <b>{hud.remaining}</b></div>}
         {hud.phase === 'countdown' && <div className="wave-sub">Próxima onda em <b>{Math.ceil(hud.countdown)}s</b></div>}
         {hud.phase === 'cards' && <div className="wave-sub">Escolhendo melhorias...</div>}
@@ -72,11 +102,11 @@ export function Hud({ engine }) {
       </div>
       {/* chefe */}
       {hud.boss && (
-        <div className="boss-bar">
-          <Portrait id={hud.boss.type === 'rainha' && hud.boss.phase >= 2 ? 'rainha' : bossArt(hud.boss.type)} anim={hud.boss.type === 'rainha' && hud.boss.phase >= 2 ? 'portrait2' : 'portrait'} size={52} />
-          <div style={{ flex: 1 }}>
+        <div className={`boss-bar ${bossFrameUrl ? 'ornate-boss' : ''}`} style={bossFrameUrl ? { backgroundImage: `url(${bossFrameUrl})` } : undefined}>
+          <Portrait id={hud.boss.type === 'rainha' && hud.boss.phase >= 2 ? 'rainha' : bossArt(hud.boss.type)} anim={hud.boss.type === 'rainha' && hud.boss.phase >= 2 ? 'portrait2' : 'portrait'} size={54} />
+          <div className="boss-inner" style={{ flex: 1 }}>
             <div className="boss-name">{hud.boss.name} <span>{hud.boss.title}{hud.boss.phase > 1 ? ` — FASE ${hud.boss.phase}` : ''}{hud.boss.armor ? ' — BLINDADO' : ''}</span></div>
-            <Bar value={hud.boss.hp} max={hud.boss.maxHp} color="linear-gradient(180deg,#ff6060,#c01830)" h={16} />
+            <Bar value={hud.boss.hp} max={hud.boss.maxHp} color="linear-gradient(180deg,#ff6078,#b81430)" h={16} label={`${Math.ceil(hud.boss.hp)} / ${hud.boss.maxHp}`} />
           </div>
         </div>
       )}
@@ -91,11 +121,11 @@ export function Hud({ engine }) {
           </button>
         </div>
         <div className="hud-score frame-mini">
-          <div><Icon name="skull" size={18} /> {hud.killed}</div>
+          <div><Icon name="skull" size={22} /> {hud.killed}</div>
           <div><Bones n={hud.bones} /></div>
-          <div><Icon name="trophy" size={18} /> {hud.score.toLocaleString('pt-BR')}</div>
-          <div><Icon name="clock" size={18} /> {fmtTime(hud.time || 0)}</div>
-          {hud.online && <div className="ping" style={{ color: hud.ping < 80 ? '#60ff80' : hud.ping < 160 ? '#ffd040' : '#ff6060' }}>{signal(hud.ping)} {hud.ping}ms</div>}
+          <div><Icon name="trophy" size={20} /> {hud.score.toLocaleString('pt-BR')}</div>
+          <div><Icon name="clock" size={22} /> {fmtTime(hud.time || 0)}</div>
+          {hud.online && <div className="ping" style={{ color: hud.ping < 80 ? '#60ff80' : hud.ping < 160 ? '#ffd040' : '#ff6060' }}><Icon name="wifi" size={18} /> {hud.ping}ms</div>}
         </div>
       </div>
       {mode === 'online' && hud.players.length > 1 && (
@@ -104,7 +134,7 @@ export function Hud({ engine }) {
             <div key={p.id} className={`team-row ${p.down ? 'down' : ''} ${p.dead ? 'dead' : ''}`}>
               <Portrait id={p.dogId} size={30} />
               <div style={{ flex: 1 }}>
-                <div className="tname">{p.name} {!p.connected && <span style={{ color: '#ff6060' }}>(desconectado)</span>} {p.down && <span style={{ color: '#ff6060' }}>CAÍDO!</span>}</div>
+                <div className="tname">{p.name} {!p.connected && <span style={{ color: '#ff6060' }}>(desconectado)</span>} {p.down && <span style={{ color: '#ff6060' }}><Icon name="revive" size={16} /> CAÍDO!</span>}</div>
                 <Bar value={p.hp} max={p.maxHp} h={6} color="#4ae070" />
               </div>
               <span className="ping-sm" style={{ color: (p.ping || 0) < 80 ? '#60ff80' : (p.ping || 0) < 160 ? '#ffd040' : '#ff6060' }}>{signal(p.ping || 0)}</span>
@@ -118,7 +148,7 @@ export function Hud({ engine }) {
           <span><b>[E / TOQUE]</b> Pegar <b style={{ color: RARITIES[hud.crate.rarity]?.color }}>{hud.crate.name}</b></span>
         </div>
       )}
-      {hud.down && <div className="down-msg">VOCÊ CAIU! Um aliado pode te reviver ({Math.ceil(hud.downT || 0)}s)</div>}
+      {hud.down && <div className="down-msg"><Icon name="revive" size={32} /> VOCÊ CAIU! Um aliado pode te reviver ({Math.ceil(hud.downT || 0)}s)</div>}
       <div className="hud-hint">WASD mover • Mouse mirar/atirar • ESPAÇO habilidade • SHIFT esquivar • E interagir • F modo de tiro: <b style={{ color: '#80d0ff' }}>{FIRE_LABEL[hud.fireMode]}</b> • ESC menu</div>
       <Cards engine={engine} />
       <Pause engine={engine} />
@@ -149,12 +179,14 @@ function Cards({ engine }) {
           const c = evo ? null : CARD_MAP[id];
           const w = hud && WEAPON_MAP[hud.weaponId];
           const rar = evo ? 'mitica' : c.rarity;
+          const bgUrl = frameURL('ui', CARD_FRAME[rar] || 'card_comum', 0, 420);
           return (
-            <button key={i} className={`card ${evo ? 'evo' : ''}`} style={{ '--rc': RARITIES[rar].color }} onClick={() => engine.chooseCard(i)}>
+            <button key={i} className={`card ${evo ? 'evo' : ''} ${bgUrl ? 'card-art' : ''}`} style={{ '--rc': RARITIES[rar].color, ...(bgUrl ? { backgroundImage: `url(${bgUrl})` } : {}) }} onClick={() => engine.chooseCard(i)}>
               <div className="card-key">{i + 1}</div>
-              <div className="card-icon">{evo ? <WeaponIcon id={hud.weaponId} variant="mitica" size={72} /> : <Icon name={c.icon} size={56} />}</div>
+              <div className="card-rar-top" style={{ color: RARITIES[rar].color }}>{RARITIES[rar].name.toUpperCase()}</div>
+              <div className="card-icon">{evo ? <WeaponIcon id={hud.weaponId} variant="mitica" size={62} /> : <Icon name={c.icon} size={50} />}</div>
               <div className="card-name">{evo ? `EVOLUÇÃO: ${w?.evo?.name}` : c.name}</div>
-              <Rarity r={rar} />
+              {!bgUrl && <Rarity r={rar} />}
               <div className="card-desc">{evo ? w?.evo?.desc : c.desc}</div>
             </button>
           );

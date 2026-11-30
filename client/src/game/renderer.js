@@ -331,6 +331,19 @@ export class Renderer {
     if (this.touchActive) return;
     this.fireKick = Math.max(0, this.fireKick - dt * 8);
     const x = Math.round(this.mouse.x), y = Math.round(this.mouse.y);
+    let fi = Math.floor((this.time || 0) * 3) % 2;
+    if (this.fireKick > 0.22) fi = 4;
+    else if (this.mouse.down) fi = 3;
+    const cf = frame('hud', 'crosshair', fi);
+    if (cf) {
+      const sz = Math.round((36 + this.fireKick * 12) * Math.max(0.85, Math.min(1.25, this.zoom / 3)));
+      ctx.save();
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(cf.img, cf.sx, cf.sy, cf.w, cf.h, Math.round(x - sz / 2), Math.round(y - sz / 2), sz, sz);
+      ctx.imageSmoothingEnabled = true;
+      ctx.restore();
+      return;
+    }
     const g = 5 + this.fireKick * 5;
     ctx.fillStyle = '#120a18';
     for (const [dx, dy, w, h] of [[-g - 7, -2, 8, 4], [g - 1, -2, 8, 4], [-2, -g - 7, 4, 8], [-2, g - 1, 4, 8]]) ctx.fillRect(x + dx, y + dy, w, h);
@@ -445,10 +458,11 @@ export class Renderer {
     if (p.buffs && (p.buffs.rate > 0 || p.buffs.frenzy > 0) && Math.random() < 0.3) this.part({ x: x + (Math.random() - 0.5) * fw, y: y - Math.random() * fh, vy: -20, life: 0.4, color: '#60d0ff', size: 1.2 });
     if (p.buffs && p.buffs.dmg > 0 && Math.random() < 0.3) this.part({ x: x + (Math.random() - 0.5) * fw, y: y - Math.random() * fh, vy: -20, life: 0.4, color: '#ffd040', size: 1.2 });
     if (p.trailT > 0 && Math.random() < 0.6) this.part({ x, y: y - 3, life: 0.35, color: '#80e0ff', size: 2, shape: 'c' });
-    // caído: ícone de reviver e barra de progresso
+    // caído: ícone de reviver co-op (folha 66) e barra de progresso
     if (p.down) {
-      const st = frame('fx2', 'st_revive', 0);
-      if (st) drawFrame(ctx, st, x, y - fh - 4 + Math.sin(time * 4) * 1.5, 11 / st.w);
+      const activeRev = (p.reviveP || 0) > 0.02 || Math.floor(time * 3) % 2 === 0;
+      const st = frame('hud', activeRev ? 'revive_active' : 'revive_inactive', 0) || frame('fx2', 'st_revive', 0);
+      if (st) drawFrame(ctx, st, x, y - fh - 4 + Math.sin(time * 4) * 1.5, 13 / st.w);
       ctx.fillStyle = '#120a18'; ctx.fillRect(x - 12, y + 4, 24, 3.5);
       ctx.fillStyle = '#ff5050'; ctx.fillRect(x - 11.5, y + 4.5, 23 * Math.max(0, (p.downT || 0) / 25), 1.2);
       ctx.fillStyle = '#60ff80'; ctx.fillRect(x - 11.5, y + 5.8, 23 * (p.reviveP || 0), 1.2);
@@ -720,34 +734,51 @@ export class Renderer {
   // ---------------------------------------------------------------- coletáveis
   drawPickup(ctx, k, time) {
     const bob = Math.sin(time * 5 + k.id) * 1.2;
-    ctx.fillStyle = 'rgba(0,0,0,0.22)';
-    ctx.beginPath(); ctx.ellipse(k.x, k.y + 2, 3.5, 1.4, 0, 0, TAU); ctx.fill();
-    ctx.imageSmoothingEnabled = false;
+    ctx.fillStyle = 'rgba(0,0,0,0.24)';
+    ctx.beginPath(); ctx.ellipse(k.x, k.y + 2, k.kind === 'crate' ? 6.5 : 4.2, k.kind === 'crate' ? 2.4 : 1.6, 0, 0, TAU); ctx.fill();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
     if (k.kind === 'bone') {
-      const img = getItem(k.v >= 5 ? 'bone_big' : 'bone');
-      const s = k.v >= 5 ? 1.1 : 1.3;
-      ctx.drawImage(img, k.x - img.width * s / 2, k.y - 4 + bob, img.width * s, img.height * s);
+      const anim = k.v >= 12 ? 'bone_xl' : k.v >= 5 ? 'bone_lg' : k.v >= 2 ? 'bone_md' : 'bone_sm';
+      const bf = frame('items', anim, 0);
+      if (bf) {
+        const w = k.v >= 12 ? 12 : k.v >= 5 ? 10 : k.v >= 2 ? 8.5 : 7;
+        drawFrame(ctx, bf, k.x, k.y + 1.5 + bob, w / bf.w);
+      } else {
+        ctx.imageSmoothingEnabled = false;
+        const img = getItem(k.v >= 5 ? 'bone_big' : 'bone');
+        const s = k.v >= 5 ? 1.1 : 1.3;
+        ctx.drawImage(img, k.x - img.width * s / 2, k.y - 4 + bob, img.width * s, img.height * s);
+      }
     } else if (k.kind === 'xp') {
-      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.5;
-      ctx.drawImage(lightSprite('#40c0ff', 64), k.x - 5, k.y - 7 + bob, 10, 10);
+      ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.45;
+      ctx.drawImage(lightSprite('#40e0ff', 64), k.x - 6, k.y - 8 + bob, 12, 12);
       ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-      const img = getItem('xp'); ctx.drawImage(img, k.x - 2.5, k.y - 4 + bob, 5, 5);
+      const anim = (k.v || 1) >= 8 ? 'xp_lg' : (k.v || 1) >= 3 ? 'xp_md' : 'xp_sm';
+      const xf = frame('items', anim, 0);
+      if (xf) drawFrame(ctx, xf, k.x, k.y + 1.5 + bob, ((k.v || 1) >= 8 ? 8.5 : 6.8) / xf.w);
+      else { ctx.imageSmoothingEnabled = false; const img = getItem('xp'); ctx.drawImage(img, k.x - 2.5, k.y - 4 + bob, 5, 5); }
     } else if (k.kind === 'heart') {
-      const img = getItem('heart'); ctx.drawImage(img, k.x - 3.5, k.y - 6 + bob, 7, 7);
+      const kinds = ['medkit', 'steak', 'ham'];
+      const hf = frame('items', kinds[Math.abs(k.id || 0) % 3], 0);
+      if (hf) drawFrame(ctx, hf, k.x, k.y + 2 + bob, 9.5 / hf.w);
+      else { ctx.imageSmoothingEnabled = false; const img = getItem('heart'); ctx.drawImage(img, k.x - 3.5, k.y - 6 + bob, 7, 7); }
     } else if (k.kind === 'magnet') {
+      ctx.imageSmoothingEnabled = false;
       const img = getItem('magnet'); ctx.drawImage(img, k.x - 3.5, k.y - 6 + bob, 7, 7);
     } else if (k.kind === 'crate') {
       const rar = WEAPON_MAP[k.wid] ? WEAPON_MAP[k.wid].rarity : 'comum';
+      const tier = RARITIES[rar]?.tier || 0;
       const col = RARITIES[rar].color;
-      ctx.imageSmoothingEnabled = true;
       ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 0.45 + Math.sin(time * 4) * 0.15;
-      ctx.drawImage(lightSprite(col, 64), k.x - 14, k.y - 18, 28, 28);
+      ctx.drawImage(lightSprite(col, 64), k.x - 15, k.y - 18, 30, 30);
       ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
-      ctx.imageSmoothingEnabled = false;
-      const img = getCrate(col); ctx.drawImage(img, k.x - 7, k.y - 10, 14, 12);
-      ctx.imageSmoothingEnabled = true;
+      const crateAnim = tier >= 4 ? 'chest_royal' : tier >= 2 ? 'chest_gold' : 'crate_wood';
+      const cf = frame('items', crateAnim, 0);
+      if (cf) drawFrame(ctx, cf, k.x, k.y + 2, 15 / cf.w);
+      else { ctx.imageSmoothingEnabled = false; const img = getCrate(col); ctx.drawImage(img, k.x - 7, k.y - 10, 14, 12); ctx.imageSmoothingEnabled = true; }
       const wf = weaponFrame(k.wid, 1);
-      if (wf) { const s = 12 / wf.w; ctx.drawImage(wf.img, wf.sx, wf.sy, wf.w, wf.h, k.x - 6, k.y - 20 + bob, 12, wf.h * s); }
+      if (wf) { const s = 13 / wf.w; ctx.drawImage(wf.img, wf.sx, wf.sy, wf.w, wf.h, k.x - 6.5, k.y - 21 + bob, 13, wf.h * s); }
     }
     ctx.imageSmoothingEnabled = true;
   }

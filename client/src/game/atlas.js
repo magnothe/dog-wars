@@ -5,7 +5,7 @@ import { makeCanvas } from './pixel.js';
 const pages = [];
 let loaded = false;
 
-const ATLAS_VER = 'v2';
+const ATLAS_VER = 'v3';
 
 export function loadAtlas() {
   return Promise.all(ATLAS.pages.map((src, i) => new Promise((res, rej) => {

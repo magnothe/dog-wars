@@ -480,3 +480,67 @@ kbd { font-family: var(--title); font-size: 8px; background: #3a2654; border: 2p
   .frame-title { font-size: 12px; padding: 9px 12px; }
   .title2 { touch-action: pan-y; padding: 18px 16px 48px; }
 }
+
+/* ================= SPRITES PARTE 7 (BAÚS, BARRAS HUD, CARTAS E ÍCONES) ================= */
+.modal { position: relative; }
+.frame-corner { position: absolute; width: 28px; height: 28px; pointer-events: none; z-index: 3; opacity: 0.9; image-rendering: auto; }
+.frame-corner.br { bottom: 3px; right: 3px; }
+.frame-corner.bl { bottom: 3px; left: 3px; transform: scaleX(-1); }
+.art-icon { vertical-align: middle; filter: drop-shadow(1px 2px 0 rgba(0, 0, 0, 0.65)); }
+.bones img { width: 20px; height: 20px; object-fit: contain; image-rendering: auto; filter: drop-shadow(1px 2px 0 rgba(0,0,0,.6)); }
+.bones.big img { width: 28px; height: 28px; }
+
+.chest-art { height: 78px; width: auto; object-fit: contain; filter: drop-shadow(0 5px 8px rgba(0, 0, 0, 0.55)); transition: transform 0.15s; }
+.shop-card:hover .chest-art { transform: translateY(-3px) scale(1.05); }
+.chest-art.big { height: 96px; }
+.reveal-chest { height: 86px; margin-bottom: -12px; position: relative; z-index: 1; }
+
+.hud-player { width: 348px; padding: 7px 9px; }
+.hud-loadout { top: 118px; }
+.ornate-hp { position: relative; width: 100%; aspect-ratio: 306 / 86; background-size: 100% 100%; background-repeat: no-repeat; }
+.ornate-hp-head { position: absolute; left: 10%; right: 10%; top: 19%; height: 20%; display: flex; align-items: center; justify-content: center;
+  font-family: var(--title); font-size: 8px; color: #ffe8b0; text-shadow: 1px 1px 0 #000; overflow: hidden; white-space: nowrap; }
+.ornate-hp-track { position: absolute; left: 6.8%; right: 6.8%; top: 44%; height: 33.5%; overflow: hidden; display: grid; place-items: center; }
+.ornate-hp-fill { position: absolute; left: 0; top: 0; bottom: 0; transition: width 0.15s; box-shadow: inset 0 2px 0 rgba(255,255,255,.35), inset 0 -2px 0 rgba(0,0,0,.3); }
+.ornate-hp-txt { position: relative; z-index: 1; font-family: var(--title); font-size: 8px; color: #fff; text-shadow: 1px 1px 0 #000, -1px -1px 0 #000; }
+
+.ornate-xp { position: relative; width: 100%; aspect-ratio: 300 / 73; background-size: 100% 100%; background-repeat: no-repeat; margin-top: -2px; }
+.ornate-xp-top { position: absolute; left: 9%; right: 9%; top: 12%; height: 28%; display: flex; align-items: center; justify-content: center;
+  font-family: var(--title); font-size: 7px; color: #80dcff; text-shadow: 1px 1px 0 #000; }
+.ornate-xp-track { position: absolute; left: 7.8%; right: 7.8%; top: 47%; height: 36%; overflow: hidden; display: grid; place-items: center; }
+.ornate-xp-fill { position: absolute; left: 0; top: 0; bottom: 0; background: linear-gradient(180deg, #62d8ff, #1f7ce0); transition: width 0.15s; box-shadow: inset 0 2px 0 rgba(255,255,255,.35); }
+.ornate-xp-txt { position: relative; z-index: 1; font-family: var(--title); font-size: 7px; color: #e8f8ff; text-shadow: 1px 1px 0 #000; }
+
+.skill-ring { position: absolute; inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); object-fit: contain; pointer-events: none; opacity: 0.85; }
+.wave-n { display: inline-flex; align-items: center; gap: 8px; justify-content: center; }
+.down-msg { display: inline-flex; align-items: center; gap: 10px; background: rgba(24, 6, 14, 0.82); padding: 8px 16px; border: 3px solid var(--red); }
+
+.boss-bar.ornate-boss { background-color: transparent; background-size: 100% 100%; background-repeat: no-repeat; border: none; box-shadow: none;
+  padding: 14px 26px 16px 20px; width: min(640px, 62vw); min-height: 86px; }
+.boss-bar.ornate-boss .boss-inner { display: flex; flex-direction: column; gap: 6px; }
+
+.card.card-art { background-color: transparent; background-size: 100% 100%; background-repeat: no-repeat; border: none;
+  box-shadow: 0 10px 20px rgba(0, 0, 0, 0.6); width: 242px; height: 312px; min-height: 312px; padding: 0; gap: 0; justify-content: flex-start; position: relative; }
+.card.card-art:hover { transform: translateY(-8px) scale(1.04); filter: drop-shadow(0 0 14px var(--rc)); box-shadow: 0 14px 26px rgba(0, 0, 0, 0.7); }
+.card.card-art .card-key { top: 10px; left: 14px; z-index: 2; }
+.card-rar-top { display: none; }
+.card.card-art .card-rar-top { display: grid; place-items: center; position: absolute; top: 3.4%; left: 28%; right: 28%; height: 7.4%;
+  font-family: var(--title); font-size: 8px; letter-spacing: 0.5px; text-shadow: 1px 1px 0 #000; }
+.card.card-art .card-icon { position: absolute; top: 18.5%; left: 31.5%; width: 37%; height: 25%; display: grid; place-items: center; }
+.card.card-art .card-name { position: absolute; top: 50%; left: 10%; right: 10%; height: 11%; display: grid; place-items: center;
+  font-size: 9.5px; line-height: 1.2; padding: 0 4px; overflow: hidden; }
+.card.card-art .card-desc { position: absolute; top: 64%; left: 11%; right: 11%; bottom: 7.5%; display: flex; align-items: center; justify-content: center;
+  font-size: 19px; line-height: 1.05; padding: 2px 4px; overflow: hidden; text-shadow: 1px 1px 0 #000; }
+
+@media (max-width: 1024px) {
+  .hud-player { width: 285px; }
+  .hud-loadout { top: 104px; }
+}
+@media (max-width: 720px), (max-height: 540px) {
+  .hud-player { width: 235px; padding: 5px 6px; }
+  .ornate-xp { display: none; }
+  .hud-loadout { top: 76px; }
+  .card.card-art { width: 188px; height: 244px; min-height: 244px; }
+  .card.card-art .card-name { font-size: 8px; }
+  .card.card-art .card-desc { font-size: 15px; }
+}

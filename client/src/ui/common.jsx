@@ -5,10 +5,26 @@ import { iconURL, itemURL, getHat } from '../game/sprites.js';
 import { weaponIconKey, weaponArtKey, dogFrame, dogWorldH, charScale, drawFrame, weaponFrame, weaponScale } from '../game/art.js';
 import { sfx } from '../game/audio.js';
 
+const ATLAS_ICONS = {
+  skull: ['hud', 'cat_skull'],
+  clock: ['hud', 'hourglass'],
+  bone: ['hud', 'bone_coin'],
+  coin: ['ui', 'coin'],
+  heart: ['items', 'medkit'],
+  chest: ['items', 'chest_gold'],
+  flag: ['hud', 'wave_flag'],
+  wifi: ['hud', 'wifi_ping'],
+  revive: ['hud', 'revive_active'],
+  revive_off: ['hud', 'revive_inactive'],
+};
+
 export function Frame({ title, onClose, children, wide, className = '' }) {
+  const corner = frameURL('ui', 'corner', 0, 96);
   return (
     <div className="modal-back" onMouseDown={e => { if (e.target === e.currentTarget && onClose) onClose(); }}>
       <div className={`frame modal ${wide ? 'wide' : ''} ${className}`}>
+        {corner && <img className="frame-corner br" src={corner} alt="" />}
+        {corner && <img className="frame-corner bl" src={corner} alt="" />}
         {title && <div className="frame-title"><span>{title}</span>{onClose && <button className="x" onClick={() => { sfx('click'); onClose(); }}>✕</button>}</div>}
         <div className="frame-body">{children}</div>
       </div>
@@ -29,11 +45,14 @@ export function Rarity({ r }) {
 }
 
 export function Bones({ n, big }) {
-  return <span className={`bones ${big ? 'big' : ''}`}><img src={itemURL('bone', 4)} alt="" />{Math.floor(n).toLocaleString('pt-BR')}</span>;
+  const boneSrc = frameURL('hud', 'bone_coin', 0, 96) || frameURL('items', 'bone_sm', 0, 96) || itemURL('bone', 4);
+  return <span className={`bones ${big ? 'big' : ''}`}><img src={boneSrc} alt="" />{Math.floor(n).toLocaleString('pt-BR')}</span>;
 }
 
 export function Icon({ name, size = 28 }) {
-  return <img className="px" src={iconURL(name, 4)} width={size} height={size} alt="" />;
+  const map = ATLAS_ICONS[name];
+  const u = map ? frameURL(map[0], map[1], 0, 128) : null;
+  return <img className={u ? 'art-icon' : 'px'} src={u || iconURL(name, 4)} width={size} height={size} style={{ objectFit: 'contain' }} alt="" />;
 }
 
 export function Portrait({ id, anim = 'portrait', size = 64, className = '' }) {

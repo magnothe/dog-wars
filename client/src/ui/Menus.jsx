@@ -234,6 +234,12 @@ function Arsenal() {
   );
 }
 
+const CHEST_SPRITE = {
+  chest_basic: { closed: 'crate_wood', open: 'crate_open' },
+  chest_gold: { closed: 'chest_gold', open: 'chest_open_gold' },
+  chest_myth: { closed: 'chest_royal', open: 'chest_open_royal' },
+};
+
 // ------------------------------------------------------------ LOJA
 function Shop() {
   const p = useStore(profile);
@@ -249,22 +255,27 @@ function Shop() {
       <div className="tabs">{[['chests', 'Baús de Armas'], ['hats', 'Chapéus'], ['maps', 'Mapas']].map(([k, l]) => <Btn key={k} small color={tab === k ? 'gold' : 'gray'} onClick={() => setTab(k)}>{l}</Btn>)}<span className="spacer" /><Bones n={p.bones} big /></div>
       {tab === 'chests' && (
         <div className="row-cards">
-          {CHESTS.map(c => (
-            <div key={c.id} className="shop-card frame-mini">
-              <Icon name="chest" size={64} />
-              <h3>{c.name}</h3>
-              <p>{c.desc}</p>
-              <div className="odds">{Object.entries(c.weights).map(([r, v]) => <span key={r} style={{ color: RARITIES[r].color }}>{RARITIES[r].name} {Math.round(v / Object.values(c.weights).reduce((a, b) => a + b, 0) * 100)}%</span>)}</div>
-              <Btn disabled={p.bones < c.price} onClick={() => setConfirm({
-                title: `Abrir ${c.name}`,
-                subtitle: c.desc,
-                price: c.price,
-                preview: <Icon name="chest" size={72} />,
-                confirmLabel: 'ABRIR BAÚ',
-                run: () => { const r = openChest(c.id); buyFx(!!r); if (r) setReveal(r); },
-              })}>ABRIR <Bones n={c.price} /></Btn>
-            </div>
-          ))}
+          {CHESTS.map(c => {
+            const sp = CHEST_SPRITE[c.id] || CHEST_SPRITE.chest_basic;
+            const closedUrl = frameURL('items', sp.closed, 0, 180);
+            const openUrl = frameURL('items', sp.open, 0, 200);
+            return (
+              <div key={c.id} className="shop-card frame-mini">
+                {closedUrl ? <img className="chest-art" src={closedUrl} alt="" /> : <Icon name="chest" size={64} />}
+                <h3>{c.name}</h3>
+                <p>{c.desc}</p>
+                <div className="odds">{Object.entries(c.weights).map(([r, v]) => <span key={r} style={{ color: RARITIES[r].color }}>{RARITIES[r].name} {Math.round(v / Object.values(c.weights).reduce((a, b) => a + b, 0) * 100)}%</span>)}</div>
+                <Btn disabled={p.bones < c.price} onClick={() => setConfirm({
+                  title: `Abrir ${c.name}`,
+                  subtitle: c.desc,
+                  price: c.price,
+                  preview: openUrl ? <img className="chest-art big" src={openUrl} alt="" /> : <Icon name="chest" size={72} />,
+                  confirmLabel: 'ABRIR BAÚ',
+                  run: () => { const r = openChest(c.id); buyFx(!!r); if (r) setReveal({ ...r, chestId: c.id }); },
+                })}>ABRIR <Bones n={c.price} /></Btn>
+              </div>
+            );
+          })}
         </div>
       )}
       {tab === 'hats' && (
@@ -334,6 +345,9 @@ function Shop() {
         <div className="reveal" onClick={() => setReveal(null)}>
           <div className="reveal-box" style={{ '--rc': RARITIES[reveal.weapon.rarity].color }}>
             <div className="reveal-rays" />
+            {frameURL('items', (CHEST_SPRITE[reveal.chestId] || CHEST_SPRITE.chest_gold).open, 0, 200) && (
+              <img className="chest-art reveal-chest" src={frameURL('items', (CHEST_SPRITE[reveal.chestId] || CHEST_SPRITE.chest_gold).open, 0, 200)} alt="" />
+            )}
             <WeaponIcon id={reveal.weapon.id} size={140} />
             <h2>{reveal.weapon.name}</h2>
             <Rarity r={reveal.weapon.rarity} />

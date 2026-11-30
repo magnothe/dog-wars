@@ -85,11 +85,43 @@ function cropKeyed(img, b, noHue, opt = {}) {
     }
     fg = op;
   }
-  if (opt.open || opt.global || opt.weapon) { // fica só com o bloco principal da arma (remove restos de texto/grade)
+  if (!opt.keepAll && (opt.open || opt.global || opt.weapon)) { // fica só com o bloco principal da arma (remove restos de texto/grade)
     const r = components(fg, w, h, opt.weapon ? 3 : 2, 10);
     if (r.comps.length) { const big = r.comps.reduce((a, c) => (c.area > a.area ? c : a)); fg = fg.map((v, i) => (r.lab[i] === big.id ? v : 0)); }
   }
+  if (opt.noTrim) {
+    const out = Buffer.alloc(w * h * 4);
+    for (let i = 0; i < w * h; i++) {
+      if (!fg[i]) continue;
+      out[i * 4] = sub.data[i * 3]; out[i * 4 + 1] = sub.data[i * 3 + 1]; out[i * 4 + 2] = sub.data[i * 3 + 2]; out[i * 4 + 3] = 255;
+    }
+    return { w, h, data: out, ox: 0, oy: 0 };
+  }
   return trimFrame(sub, fg, null, 0);
+}
+
+// Limpa caixas de texto de exemplo dentro de molduras de UI/cartas preservando toda a borda pixel art
+function applyWipes(f, wipes) {
+  if (!f || !wipes) return f;
+  const { w, h, data } = f;
+  for (const [rx0, ry0, rx1, ry1, hex] of wipes) {
+    const x0 = Math.max(0, Math.round(rx0 * w)), x1 = Math.min(w, Math.round(rx1 * w));
+    const y0 = Math.max(0, Math.round(ry0 * h)), y1 = Math.min(h, Math.round(ry1 * h));
+    if (hex === 'clear') {
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+        const di = (y * w + x) * 4;
+        data[di] = 0; data[di + 1] = 0; data[di + 2] = 0; data[di + 3] = 0;
+      }
+    } else {
+      const c = hex.replace('#', '');
+      const r = parseInt(c.slice(0, 2), 16), g = parseInt(c.slice(2, 4), 16), b = parseInt(c.slice(4, 6), 16);
+      for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) {
+        const di = (y * w + x) * 4;
+        data[di] = r; data[di + 1] = g; data[di + 2] = b; data[di + 3] = 255;
+      }
+    }
+  }
+  return f;
 }
 
 function trimFrame(img, mask, lab, id) {
@@ -232,9 +264,10 @@ for (const [num, entry] of Object.entries(SHEETS)) {
     for (const s of normSpecs(spec)) {
       if (s.tile) { const [a, c, d, e] = s.box; const k = s.inset ?? 4; out.push(cropRaw(img, [a + k, c + k, d - k, e - k])); continue; }
       if (s.crop) {
-        let f = cropKeyed(img, s.box, entry.noHue, { global: s.global, open: s.open, weapon: solidWep });
+        let f = cropKeyed(img, s.box, entry.noHue, { global: s.global, open: s.open, weapon: solidWep || !!s.strictCrop, keepAll: s.keepAll, noTrim: s.noTrim });
         if (f && solidWep && !s.rot) f = fillWeaponHoles(f, img, Math.round(s.box[0]) + (f.ox || 0), Math.round(s.box[1]) + (f.oy || 0));
         if (f && s.rot) f = await rotateFrame(f, s.rot);
+        if (f && s.wipe) f = applyWipes(f, s.wipe);
         if (f) out.push(...splitFrame(f, s.split || 1));
         continue;
       }
@@ -261,7 +294,8 @@ for (const [num, entry] of Object.entries(SHEETS)) {
       }
       const ws = sel.map(c => c.w).sort((a, b) => a - b), med = ws[Math.floor(ws.length / 2)];
       for (const c of sel) {
-        const f = frameFromComp(img, fg, lab, c, solidWep, solidWep ? fgWep : null);
+        let f = frameFromComp(img, fg, lab, c, solidWep, solidWep ? fgWep : null);
+        if (f && s.wipe) f = applyWipes(f, s.wipe);
         let n = s.split || 1;
         if (!s.split && sel.length >= 3 && c.w > med * 1.65) n = Math.round(c.w / med);
         out.push(...splitFrame(f, n));

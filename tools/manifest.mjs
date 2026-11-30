@@ -247,4 +247,48 @@ export const SHEETS = {
     hydrant: crop([718, 603, 752, 652]), doghouse_red: one([918, 566, 990, 657]), doghouse_blue: one([1055, 566, 1123, 657]),
     doghouse_brown: one([918, 660, 990, 748]), doghouse_orange: one([1055, 660, 1123, 748]), toy_bone: one([1218, 612, 1260, 652]),
     toy_ball: one([1180, 572, 1207, 600]), bowl: one([1225, 710, 1262, 742]), fence: one([795, 68, 1112, 107]) } },
+
+  // ------------------------------------------------------------ parte 7: itens, baús, UI, HUD e miras
+  64: { id: 'items', kind: 'items', noHue: true, anims: {
+    bone_sm: one([55, 48, 118, 86]), bone_md: one([202, 42, 295, 92]), bone_lg: one([372, 36, 474, 95]),
+    bone_xl: one([526, 42, 654, 101]), bone_diag: one([758, 18, 854, 112]), bone_diag_lg: one([856, 12, 990, 115]),
+    xp_sm: one([54, 139, 120, 203]), xp_md: one([210, 132, 290, 205]), xp_lg: one([378, 125, 470, 208]), xp_orb: one([632, 128, 712, 208]),
+    medkit_sm: one([52, 238, 118, 300]), medkit: one([210, 236, 285, 304]), medkit_open: one([380, 226, 468, 312]),
+    steak: one([520, 234, 605, 308]), steak_cooked: one([760, 234, 846, 308]), ham: one([890, 232, 984, 308]),
+    crate_wood: one([45, 322, 125, 420]), crate_dark: one([382, 322, 465, 420]),
+    chest_bronze: one([630, 328, 718, 420]), chest_gold: one([756, 330, 855, 416]), chest_royal: one([886, 330, 985, 416]),
+    crate_open: one([380, 436, 466, 538]), chest_open_bronze: one([520, 436, 610, 540]),
+    chest_open_gold: one([754, 428, 858, 550]), chest_open_royal: one([884, 428, 988, 550]) } },
+
+  65: { id: 'ui', kind: 'ui', noHue: true, anims: {
+    panel_blue: one([16, 14, 186, 216]), panel_sub: one([235, 25, 366, 190]), panel_inv: one([394, 18, 526, 192]),
+    banner: { box: [810, 15, 1004, 67], one: true, wipe: [[0.22, 0.28, 0.78, 0.76, '#264f82']] },
+    corner: one([952, 166, 1008, 224]), divider: one([755, 252, 1008, 308]),
+    btn_close: { box: [870, 326, 1008, 378], one: true, wipe: [[0.14, 0.24, 0.68, 0.76, '#a83c32']] },
+    coin: one([970, 396, 1004, 432]), heart: one([972, 498, 1000, 524]),
+    card_comum: { box: [16, 322, 175, 524], one: true, wipe: [[0.28, 0.03, 0.72, 0.108, '#4b4c50'], [0.315, 0.182, 0.685, 0.435, '#47484c'], [0.095, 0.498, 0.905, 0.612, '#525358'], [0.10, 0.630, 0.90, 0.935, '#47484c']] },
+    card_rara: { box: [192, 320, 352, 524], one: true, wipe: [[0.28, 0.03, 0.72, 0.108, '#174878'], [0.315, 0.182, 0.685, 0.435, '#16385c'], [0.095, 0.498, 0.905, 0.612, '#1b4875'], [0.10, 0.630, 0.90, 0.935, '#16385c']] },
+    card_epica: { box: [376, 322, 530, 524], one: true, wipe: [[0.28, 0.03, 0.72, 0.108, '#3b1d5e'], [0.315, 0.182, 0.685, 0.435, '#2d1648'], [0.095, 0.498, 0.905, 0.612, '#3d1f61'], [0.10, 0.630, 0.90, 0.935, '#2d1648']] },
+    card_lendaria: { box: [552, 320, 716, 524], one: true, wipe: [[0.26, 0.03, 0.74, 0.108, '#5e3214'], [0.315, 0.182, 0.685, 0.435, '#3d2010'], [0.095, 0.498, 0.905, 0.612, '#4f2a14'], [0.10, 0.630, 0.90, 0.935, '#341c10']] } } },
+
+  66: { id: 'hud', kind: 'ui', noHue: true, anims: {
+    hp_frame: { box: [18, 25, 324, 111], crop: true, strictCrop: true, wipe: [[0.09, 0.18, 0.91, 0.40, '#481628'], [0.068, 0.44, 0.932, 0.78, '#170e22']] },
+    boss_frame: { box: [340, 25, 685, 116], crop: true, strictCrop: true, wipe: [[0.11, 0.15, 0.89, 0.37, '#2b223d'], [0.076, 0.415, 0.924, 0.75, '#1b0918']] },
+    xp_frame: { box: [707, 30, 1007, 103], crop: true, strictCrop: true, wipe: [[0.078, 0.10, 0.922, 0.41, '#141026'], [0.078, 0.46, 0.922, 0.84, '#141026']] },
+    ring_cd: { box: [346, 134, 426, 214], crop: true, global: true },
+    cat_skull: one([30, 288, 98, 356]),
+    hourglass: crop([194, 289, 273, 355]),
+    wave_flag: crop([368, 287, 429, 356]),
+    bone_coin: crop([524, 289, 585, 355]),
+    wifi_ping: one([680, 285, 762, 356]),
+    revive_active: crop([808, 282, 888, 359]),
+    revive_inactive: crop([912, 282, 992, 359]),
+    crosshair: [
+      { box: [34, 435, 131, 529], crop: true, global: true, keepAll: true, noTrim: true },
+      { box: [157, 435, 254, 529], crop: true, global: true, keepAll: true, noTrim: true },
+      { box: [279, 435, 376, 529], crop: true, global: true, keepAll: true, noTrim: true },
+      { box: [402, 435, 499, 529], crop: true, global: true, keepAll: true, noTrim: true },
+      { box: [647, 435, 743, 529], crop: true, global: true, keepAll: true, noTrim: true },
+      { box: [892, 435, 988, 529], crop: true, global: true, keepAll: true, noTrim: true },
+    ] } },
 };
