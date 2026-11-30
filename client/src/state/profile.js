@@ -16,6 +16,7 @@ function uuid() {
 }
 
 export function freshProfile() {
+  const isTouch = typeof window !== 'undefined' && (('ontouchstart' in window) || navigator.maxTouchPoints > 0);
   return {
     version: 1, id: uuid(), name: '', createdAt: Date.now(), updatedAt: Date.now(),
     bones: 300,
@@ -26,7 +27,7 @@ export function freshProfile() {
       coopRuns: 0, revives: 0, abilities: 0, dodges: 0, minutes: 0, bonesTotal: 0, missionsDone: 0, evolutions: 0, mapsPlayed: 0,
       mapsSet: [], deaths: 0, cards: 0, dmgDealt: 0, dogRuns: {} },
     achievements: {}, daily: null, events: {},
-    settings: { master: 0.8, music: 0.5, sfx: 0.8, fireMode: 'manual', autoAim: false, shake: true, lights: true, showNames: true },
+    settings: { master: 0.8, music: 0.5, sfx: 0.8, fireMode: isTouch ? 'smart' : 'manual', autoAim: false, touchControls: 'auto', shake: true, lights: true, showNames: true },
   };
 }
 

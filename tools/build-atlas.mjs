@@ -3,7 +3,7 @@
 import sharp from 'sharp';
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadRGB, keyBackground, components } from './sheetlib.mjs';
+import { loadRGB, keyBackground, components, isBg } from './sheetlib.mjs';
 import { SHEETS } from './manifest.mjs';
 
 const SRC = 'assets_src/sheets';
@@ -42,11 +42,35 @@ function cropKeyed(img, b, noHue, opt = {}) {
   const sub = { w, h, data: Buffer.alloc(w * h * 3) };
   for (let y = 0; y < h; y++) img.data.copy(sub.data, y * w * 3, ((y0 + y) * img.w + x0) * 3, ((y0 + y) * img.w + x1) * 3);
   const extra = [];
-  const sample = (x, y) => { const o = (y * w + x) * 3; extra.push([sub.data[o], sub.data[o + 1], sub.data[o + 2], 34]); };
-  const ns = opt.global ? 40 : 12;
-  for (let i = 0; i < ns; i++) { const t = i / (ns - 1); sample(Math.round(t * (w - 1)), 0); sample(Math.round(t * (w - 1)), h - 1); sample(0, Math.round(t * (h - 1))); sample(w - 1, Math.round(t * (h - 1))); }
-  if (opt.global) for (const e of extra) e[3] = 16;
-  let fg = keyBackground(sub, { extra, hueKey: false, global: !!opt.global });
+  if (opt.weapon) {
+    // agrupa pixels de toda a borda e usa apenas as cores de fundo dominantes,
+    // protegendo o contorno escuro (pixel art) para nunca vazar para dentro da arma.
+    const bins = new Map();
+    let total = 0;
+    const addBorder = (x, y) => {
+      const o = (y * w + x) * 3, r = sub.data[o], g = sub.data[o + 1], bl = sub.data[o + 2];
+      const k = `${(r / 20) | 0},${(g / 20) | 0},${(bl / 20) | 0}`;
+      const cur = bins.get(k) || { n: 0, r: 0, g: 0, b: 0 };
+      cur.n++; cur.r += r; cur.g += g; cur.b += bl;
+      bins.set(k, cur); total++;
+    };
+    for (let x = 0; x < w; x++) { addBorder(x, 0); addBorder(x, h - 1); }
+    for (let y = 1; y < h - 1; y++) { addBorder(0, y); addBorder(w - 1, y); }
+    for (const c of bins.values()) {
+      if (c.n < Math.max(4, total * 0.04)) continue;
+      const mr = Math.round(c.r / c.n), mg = Math.round(c.g / c.n), mb = Math.round(c.b / c.n);
+      const mx = Math.max(mr, mg, mb);
+      if (mx < 30) continue; // ignora pedaços de contorno preto encostados na borda
+      const minOut = mx > 180 ? 95 : 26; // protege pixels escuros da arma
+      extra.push([mr, mg, mb, mx > 180 ? 44 : 33, minOut]);
+    }
+  } else {
+    const sample = (x, y) => { const o = (y * w + x) * 3; extra.push([sub.data[o], sub.data[o + 1], sub.data[o + 2], 34]); };
+    const ns = opt.global ? 40 : 12;
+    for (let i = 0; i < ns; i++) { const t = i / (ns - 1); sample(Math.round(t * (w - 1)), 0); sample(Math.round(t * (w - 1)), h - 1); sample(0, Math.round(t * (h - 1))); sample(w - 1, Math.round(t * (h - 1))); }
+    if (opt.global) for (const e of extra) e[3] = 16;
+  }
+  let fg = keyBackground(sub, { extra, hueKey: false, global: !!opt.global, strictMagenta: !!opt.weapon });
   if (opt.open) { // abertura morfológica: remove linhas finas de grade
     const er = new Uint8Array(w * h);
     for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
@@ -60,11 +84,9 @@ function cropKeyed(img, b, noHue, opt = {}) {
       op[y * w + x] = ok;
     }
     fg = op;
-    const r = components(fg, w, h, 2, 10);
-    if (r.comps.length) { const big = r.comps.reduce((a, c) => (c.area > a.area ? c : a)); fg = fg.map((v, i) => (r.lab[i] === big.id ? v : 0)); }
   }
-  if (opt.global) { // fica só com o maior bloco
-    const r = components(fg, w, h, 1, 10);
+  if (opt.open || opt.global || opt.weapon) { // fica só com o bloco principal da arma (remove restos de texto/grade)
+    const r = components(fg, w, h, opt.weapon ? 3 : 2, 10);
     if (r.comps.length) { const big = r.comps.reduce((a, c) => (c.area > a.area ? c : a)); fg = fg.map((v, i) => (r.lab[i] === big.id ? v : 0)); }
   }
   return trimFrame(sub, fg, null, 0);
@@ -83,20 +105,67 @@ function trimFrame(img, mask, lab, id) {
     const di = (y * w + x) * 4;
     out[di] = img.data[i * 3]; out[di + 1] = img.data[i * 3 + 1]; out[di + 2] = img.data[i * 3 + 2]; out[di + 3] = 255;
   }
-  return { w, h, data: out };
+  return { w, h, data: out, ox: x0, oy: y0 };
 }
 
-function frameFromComp(img, fg, lab, c) {
-  // componente só com seus pixels
+// Fecha furos internos em armas (qualquer pixel transparente cercado pela silhueta recupera a cor original)
+function fillWeaponHoles(f, img, baseX, baseY) {
+  if (!f) return f;
+  const { w, h, data } = f;
+  // fechamento de 1px na máscara opaca para impedir vazamento por falhas de 1px no contorno
+  const solid = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) if (data[i * 4 + 3] > 0) solid[i] = 1;
+  const closed = new Uint8Array(solid);
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x;
+    if (solid[i]) continue;
+    if ((solid[i - 1] && solid[i + 1]) || (solid[i - w] && solid[i + w])) closed[i] = 1;
+  }
+  const ext = new Uint8Array(w * h);
+  const st = new Int32Array(w * h);
+  let sp = 0;
+  const push = i => { if (!ext[i] && !closed[i]) { ext[i] = 1; st[sp++] = i; } };
+  for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
+  while (sp) {
+    const i = st[--sp], x = i % w, y = (i / w) | 0;
+    if (x > 0) push(i - 1); if (x < w - 1) push(i + 1);
+    if (y > 0) push(i - w); if (y < h - 1) push(i + w);
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if (ext[i] || data[i * 4 + 3] > 0) continue;
+    const sx = Math.min(img.w - 1, Math.max(0, baseX + x)), sy = Math.min(img.h - 1, Math.max(0, baseY + y));
+    const si = (sy * img.w + sx) * 3, di = i * 4;
+    if (isBg(img.data[si], img.data[si + 1], img.data[si + 2], null, true)) continue;
+    data[di] = img.data[si]; data[di + 1] = img.data[si + 1]; data[di + 2] = img.data[si + 2]; data[di + 3] = 255;
+  }
+  return f;
+}
+
+function frameFromComp(img, fg, lab, c, fillSolid = false, fgClean = null) {
+  // componente só com seus pixels (para armas, usa máscara sem hueKey para preservar roxo/rosa internos)
   let x0 = c.x, y0 = c.y;
   const out = Buffer.alloc(c.w * c.h * 4);
+  const mask = fgClean || fg;
   for (let y = 0; y < c.h; y++) for (let x = 0; x < c.w; x++) {
     const i = (y0 + y) * img.w + x0 + x;
-    if (!fg[i] || lab[i] !== c.id) continue;
+    if (!mask[i]) continue;
+    if (!fgClean && lab[i] !== c.id) continue;
+    if (fgClean && lab[i] !== c.id) {
+      // aceita pixels roxos internos adjacentes ao componente detectado
+      let near = false;
+      for (let dy = -3; dy <= 3 && !near; dy++) for (let dx = -3; dx <= 3 && !near; dx++) {
+        const nx = x0 + x + dx, ny = y0 + y + dy;
+        if (nx >= 0 && nx < img.w && ny >= 0 && ny < img.h && lab[ny * img.w + nx] === c.id) near = true;
+      }
+      if (!near) continue;
+    }
     const di = (y * c.w + x) * 4;
     out[di] = img.data[i * 3]; out[di + 1] = img.data[i * 3 + 1]; out[di + 2] = img.data[i * 3 + 2]; out[di + 3] = 255;
   }
-  return { w: c.w, h: c.h, data: out };
+  const f = { w: c.w, h: c.h, data: out };
+  return fillSolid ? fillWeaponHoles(f, img, x0, y0) : f;
 }
 
 function splitFrame(f, n) {
@@ -153,13 +222,22 @@ for (const [num, entry] of Object.entries(SHEETS)) {
   const file = path.join(SRC, num + '.jpg');
   if (!fs.existsSync(file)) { console.warn('faltando', file); continue; }
   const img = await loadRGB(file);
+  const isWep = entry.kind === 'weapon';
   const fg = keyBackground(img, { hueKey: !entry.noHue });
+  const fgWep = isWep && !entry.keepHue ? keyBackground(img, { hueKey: false, strictMagenta: !!entry.strictBg }) : null;
   const { comps, lab } = components(fg, img.w, img.h, 3, 30);
   for (const [anim, spec] of Object.entries(entry.anims)) {
     const out = [];
+    const solidWep = isWep && !['proj', 'flame', 'explosion', 'explosion2', 'explosion3', 'fx', 'icon'].includes(anim);
     for (const s of normSpecs(spec)) {
       if (s.tile) { const [a, c, d, e] = s.box; const k = s.inset ?? 4; out.push(cropRaw(img, [a + k, c + k, d - k, e - k])); continue; }
-      if (s.crop) { let f = cropKeyed(img, s.box, entry.noHue, { global: s.global, open: s.open }); if (f && s.rot) f = await rotateFrame(f, s.rot); if (f) out.push(...splitFrame(f, s.split || 1)); continue; }
+      if (s.crop) {
+        let f = cropKeyed(img, s.box, entry.noHue, { global: s.global, open: s.open, weapon: solidWep });
+        if (f && solidWep && !s.rot) f = fillWeaponHoles(f, img, Math.round(s.box[0]) + (f.ox || 0), Math.round(s.box[1]) + (f.oy || 0));
+        if (f && s.rot) f = await rotateFrame(f, s.rot);
+        if (f) out.push(...splitFrame(f, s.split || 1));
+        continue;
+      }
       const bx = boxesOf(s);
       let sel = comps.filter(c => bx.some(b => inBox(b, c.x + c.w / 2, c.y + c.h / 2)));
       if (!sel.length) { report.push(`${num}/${entry.id}/${anim}: nada encontrado`); continue; }
@@ -183,7 +261,7 @@ for (const [num, entry] of Object.entries(SHEETS)) {
       }
       const ws = sel.map(c => c.w).sort((a, b) => a - b), med = ws[Math.floor(ws.length / 2)];
       for (const c of sel) {
-        const f = frameFromComp(img, fg, lab, c);
+        const f = frameFromComp(img, fg, lab, c, solidWep, solidWep ? fgWep : null);
         let n = s.split || 1;
         if (!s.split && sel.length >= 3 && c.w > med * 1.65) n = Math.round(c.w / med);
         out.push(...splitFrame(f, n));

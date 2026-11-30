@@ -3,7 +3,7 @@
 import { frame, frameCanvas, count, has } from './atlas.js';
 import { drawText, lightSprite, makeCanvas, whiteOf } from './pixel.js';
 import { getHat, getItem, getCrate } from './sprites.js';
-import { charScale, dogWorldH, catWorldH, drawFrame, catFrame, weaponFrame, weaponScale, PROJ_ART, catArt, setSnap } from './art.js';
+import { charScale, dogWorldH, catWorldH, drawFrame, dogFrame, catFrame, weaponFrame, weaponScale, PROJ_ART, catArt, setSnap } from './art.js';
 import { RARITIES } from '../../../shared/data/rarity.js';
 import { WEAPON_MAP } from '../../../shared/data/weapons.js';
 import { enemyDef } from '../../../shared/data/cats.js';
@@ -328,6 +328,7 @@ export class Renderer {
   }
 
   drawCrosshair(ctx, dt) {
+    if (this.touchActive) return;
     this.fireKick = Math.max(0, this.fireKick - dt * 8);
     const x = Math.round(this.mouse.x), y = Math.round(this.mouse.y);
     const g = 5 + this.fireKick * 5;
@@ -353,7 +354,7 @@ export class Renderer {
     else if (recentShot && has(id, 'attack')) { anim = 'attack'; fi = Math.floor(time * 10); }
     else { anim = has(id, 'idle') ? 'idle' : 'run'; fi = has(id, 'idle') ? Math.floor(time * 3 + h) : 0; }
     if (!has(id, anim)) anim = 'run';
-    const f = frame(id, anim, fi);
+    const f = dogFrame(id, anim, fi, p.skin || 0);
     if (!f) return;
     const flip = p.facing < 0;
     let y = p.y, x = p.x, alpha = 1;
@@ -379,12 +380,30 @@ export class Renderer {
     drawFrame(ctx, f, x, y - bob, sc, flip, alpha);
     if (p.flashT > 0.05) { const c = frameCanvas(id, anim, ((fi % count(id, anim)) + count(id, anim)) % count(id, anim)); if (c) { ctx.globalCompositeOperation = 'lighter'; drawFrame(ctx, whiteOf(c), x, y, sc, flip, 0.6); ctx.globalCompositeOperation = 'source-over'; } }
     const fw = f.w * sc, fh = f.h * sc;
+    // coleira com medalhinha
+    if (p.collar && !p.down && !p.dead) {
+      const dir = flip ? -1 : 1;
+      const cx = x + dir * fw * 0.21, cy = y - fh * 0.5 - bob;
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      ctx.translate(cx, cy);
+      ctx.rotate(dir * 0.32);
+      ctx.fillStyle = '#120a18';
+      ctx.fillRect(-2.6, -1.5, 5.2, 3);
+      ctx.fillStyle = p.collar;
+      ctx.fillRect(-2.1, -1, 4.2, 2);
+      ctx.fillStyle = '#120a18';
+      ctx.fillRect(-1.1, 1.1, 2.2, 2.1);
+      ctx.fillStyle = '#ffd040';
+      ctx.fillRect(-0.7, 1.4, 1.4, 1.4);
+      ctx.restore();
+    }
     // chapéu
     if (p.hat && p.hat !== 'none' && !p.down && !p.dead) {
       const hat = getHat(p.hat);
       if (hat) {
         const hx = x + (flip ? -1 : 1) * fw * 0.3, hy = y - fh * 0.95 - bob;
-        ctx.save(); ctx.translate(hx, hy); if (flip) ctx.scale(-1, 1);
+        ctx.save(); ctx.globalAlpha = alpha; ctx.translate(hx, hy); if (flip) ctx.scale(-1, 1);
         ctx.imageSmoothingEnabled = false; ctx.drawImage(hat, -5, -5, 10, 7); ctx.imageSmoothingEnabled = true;
         ctx.restore();
       }
@@ -397,6 +416,7 @@ export class Renderer {
         const kick = recentShot ? 1.5 : 0;
         const hx = Math.round((x + (flip ? -2 : 2)) * this.zoom) / this.zoom, hy = Math.round((y - fh * 0.42 - bob) * this.zoom) / this.zoom;
         ctx.save();
+        ctx.globalAlpha = 1;
         ctx.translate(hx, hy);
         ctx.rotate(p.aim);
         if (Math.cos(p.aim) < 0) ctx.scale(1, -1);

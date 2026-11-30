@@ -10,6 +10,8 @@ import { frameURL } from '../game/atlas.js';
 import { leaveRoom } from '../game/net.js';
 import { FIRE_MODES, FIRE_LABEL } from '../game/engine.js';
 
+const FIRE_SHORT = { manual: 'MANUAL', smart: 'AUTO', always: 'SEMPRE' };
+
 export function Hud({ engine }) {
   const hud = useStore(ui, s => s.hud);
   const mode = useStore(ui, s => s.mode);
@@ -18,6 +20,7 @@ export function Hud({ engine }) {
   const abReady = hud.abilityCd <= 0;
   const abPct = hud.abilityMax ? 1 - hud.abilityCd / hud.abilityMax : 1;
   const dgPct = hud.dodgeMax ? 1 - hud.dodgeCd / hud.dodgeMax : 1;
+  const trigger = code => () => engine?.input?.trigger(code);
   return (
     <div className="hud">
       {/* jogador */}
@@ -46,13 +49,13 @@ export function Hud({ engine }) {
             <div className="wlv">{'★'.repeat(hud.wl)}{hud.evolved ? ' EVO' : ''}</div>
           </div>
         </div>
-        <div className={`hud-skill frame-mini ${abReady ? 'ready' : ''}`} title={hud.abilityName}>
+        <div className={`hud-skill frame-mini ${abReady ? 'ready' : ''}`} title={hud.abilityName} onClick={trigger('Space')} style={{ cursor: 'pointer' }}>
           <Portrait id={hud.dogId} anim="special" size={46} />
           <div className="cd-cover" style={{ height: `${(1 - abPct) * 100}%` }} />
           {!abReady && <div className="cd-num">{Math.ceil(hud.abilityCd)}</div>}
           <div className="key">ESPAÇO</div>
         </div>
-        <div className={`hud-skill small frame-mini ${dgPct >= 1 ? 'ready' : ''}`} title="Esquiva">
+        <div className={`hud-skill small frame-mini ${dgPct >= 1 ? 'ready' : ''}`} title="Esquiva" onClick={trigger('ShiftLeft')} style={{ cursor: 'pointer' }}>
           <Icon name="wind" size={30} />
           <div className="cd-cover" style={{ height: `${(1 - Math.min(1, dgPct)) * 100}%` }} />
           <div className="key">SHIFT</div>
@@ -77,13 +80,23 @@ export function Hud({ engine }) {
           </div>
         </div>
       )}
-      {/* placar */}
-      <div className="hud-score frame-mini">
-        <div><Icon name="skull" size={18} /> {hud.killed}</div>
-        <div><Bones n={hud.bones} /></div>
-        <div><Icon name="trophy" size={18} /> {hud.score.toLocaleString('pt-BR')}</div>
-        <div><Icon name="clock" size={18} /> {fmtTime(hud.time || 0)}</div>
-        {hud.online && <div className="ping" style={{ color: hud.ping < 80 ? '#60ff80' : hud.ping < 160 ? '#ffd040' : '#ff6060' }}>{signal(hud.ping)} {hud.ping}ms</div>}
+      {/* placar + botões rápidos p/ mobile e desktop */}
+      <div className="hud-right-top">
+        <div className="hud-quick">
+          <button type="button" className="hud-qbtn" onClick={() => engine?.cycleFireMode()} title="Alternar modo de tiro (F)">
+            TIRO: <b>{FIRE_SHORT[hud.fireMode] || 'AUTO'}</b>
+          </button>
+          <button type="button" className="hud-qbtn pause-qbtn" onClick={() => ui.set({ paused: true })} title="Menu / Pausa (ESC)">
+            ⏸ MENU
+          </button>
+        </div>
+        <div className="hud-score frame-mini">
+          <div><Icon name="skull" size={18} /> {hud.killed}</div>
+          <div><Bones n={hud.bones} /></div>
+          <div><Icon name="trophy" size={18} /> {hud.score.toLocaleString('pt-BR')}</div>
+          <div><Icon name="clock" size={18} /> {fmtTime(hud.time || 0)}</div>
+          {hud.online && <div className="ping" style={{ color: hud.ping < 80 ? '#60ff80' : hud.ping < 160 ? '#ffd040' : '#ff6060' }}>{signal(hud.ping)} {hud.ping}ms</div>}
+        </div>
       </div>
       {mode === 'online' && hud.players.length > 1 && (
         <div className="hud-team">
@@ -100,9 +113,9 @@ export function Hud({ engine }) {
         </div>
       )}
       {hud.crate && (
-        <div className="crate-prompt frame-mini" style={{ borderColor: RARITIES[hud.crate.rarity]?.color }}>
+        <div className="crate-prompt frame-mini" style={{ borderColor: RARITIES[hud.crate.rarity]?.color, cursor: 'pointer' }} onClick={trigger('KeyE')}>
           <WeaponIcon id={hud.crate.wid} size={40} />
-          <span><b>[E]</b> Pegar <b style={{ color: RARITIES[hud.crate.rarity]?.color }}>{hud.crate.name}</b></span>
+          <span><b>[E / TOQUE]</b> Pegar <b style={{ color: RARITIES[hud.crate.rarity]?.color }}>{hud.crate.name}</b></span>
         </div>
       )}
       {hud.down && <div className="down-msg">VOCÊ CAIU! Um aliado pode te reviver ({Math.ceil(hud.downT || 0)}s)</div>}

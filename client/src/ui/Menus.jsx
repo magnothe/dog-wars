@@ -6,11 +6,11 @@ import {
 } from '../state/profile.js';
 import { DOGS, DOG_MAP, DOG_CHALLENGES } from '../../../shared/data/dogs.js';
 import { WEAPONS, WEAPON_MAP, weaponUpgradeCost, WEAPON_MAX_LEVEL, weaponStats } from '../../../shared/data/weapons.js';
-import { PERMS, permCost, HATS, COLLARS, CHESTS, ACHIEVEMENTS, EVENTS } from '../../../shared/data/meta.js';
+import { PERMS, permCost, HATS, HAT_MAP, COLLARS, CHESTS, ACHIEVEMENTS, EVENTS } from '../../../shared/data/meta.js';
 import { MAPS } from '../../../shared/data/maps.js';
 import { CATS, BOSSES } from '../../../shared/data/cats.js';
 import { RARITIES, RARITY_ORDER } from '../../../shared/data/rarity.js';
-import { Frame, Btn, Rarity, Bones, Icon, Portrait, WeaponIcon, Bar, Stat, fmtTime } from './common.jsx';
+import { Frame, Btn, Rarity, Bones, Icon, Portrait, WeaponIcon, Bar, Stat, PetPreview, ConfirmModal, fmtTime } from './common.jsx';
 import { VolumeSliders, FireModePicker } from './Hud.jsx';
 import { AccountPanel } from './Title.jsx';
 import { hatURL } from '../game/sprites.js';
@@ -44,11 +44,21 @@ export function Menus({ engine }) {
 function Kennel() {
   const p = useStore(profile);
   const [sel, setSel] = useState(p.dog);
+  const [selSkin, setSelSkin] = useState(p.skinSel[p.dog] || 0);
+  const [confirm, setConfirm] = useState(null);
   const d = DOG_MAP[sel];
   const st = dogStatus(sel);
   const owned = st === 'owned';
   const ch = DOG_CHALLENGES[sel];
   const maxHp = 190, maxSp = 112;
+  const skinObj = d.skins[selSkin] || d.skins[0];
+  const haveSkin = (p.skins[d.id] || [0]).includes(selSkin);
+  const equippedSkin = (p.skinSel[d.id] || 0) === selSkin;
+  const pickDog = id => {
+    sfx('click');
+    setSel(id);
+    setSelSkin(p.skinSel[id] || 0);
+  };
   return (
     <Frame title="CANIL — SELEÇÃO DE CACHORROS" onClose={close} wide>
       <div className="split">
@@ -56,7 +66,7 @@ function Kennel() {
           {DOGS.map(dg => {
             const o = p.dogs.includes(dg.id);
             return (
-              <button key={dg.id} className={`tile ${sel === dg.id ? 'sel' : ''} ${o ? '' : 'locked'} ${dg.art ? '' : 'soon'}`} style={{ '--rc': RARITIES[dg.rarity].color }} onClick={() => { sfx('click'); setSel(dg.id); }}>
+              <button key={dg.id} className={`tile ${sel === dg.id ? 'sel' : ''} ${o ? '' : 'locked'} ${dg.art ? '' : 'soon'}`} style={{ '--rc': RARITIES[dg.rarity].color }} onClick={() => pickDog(dg.id)}>
                 {dg.art ? <Portrait id={dg.id} size={62} /> : <div className="soon-box">?</div>}
                 <div className="tile-name">{dg.name}</div>
                 {p.dog === dg.id && <div className="tag-eq">EM USO</div>}
@@ -65,12 +75,19 @@ function Kennel() {
           })}
         </div>
         <div className="detail">
-          <div className="detail-head">
-            {d.art ? <Portrait id={d.id} size={110} /> : <div className="soon-box big">?</div>}
+          <div className="detail-head kennel-head">
+            {d.art ? (
+              <PetPreview
+                dogId={d.id} skin={selSkin} hat={p.hat} collar={p.collar}
+                weaponId={p.weapon} weaponLevel={p.weapons[p.weapon] || 1} size={148}
+                badge={!owned ? 'PRÉVIA' : !haveSkin ? `PRÉVIA: ${skinObj.name}` : null}
+              />
+            ) : <div className="soon-box big">?</div>}
             <div>
               <h2>{d.name}</h2>
               <div className="nick">"{d.nick}"</div>
               <Rarity r={d.rarity} />
+              <div className="note" style={{ marginTop: 6 }}>Toque nas pelagens abaixo para ver como ficam no pet antes de comprar.</div>
             </div>
           </div>
           <p className="desc">{d.desc}</p>
@@ -82,26 +99,56 @@ function Kennel() {
             {d.art && <Portrait id={d.id} anim="special" size={48} />}
             <div><b>{d.ability.name}</b> <span className="cd">recarga {d.ability.cd}s</span><div>{d.ability.desc}</div></div>
           </div>
+          {d.art && (
+            <div className="skin-picker">
+              <h3>Pelagens (prévia ao vivo)</h3>
+              <div className="skins">
+                {d.skins.map((s, i) => {
+                  const have = (p.skins[d.id] || [0]).includes(i);
+                  const on = selSkin === i;
+                  const eq = owned && (p.skinSel[d.id] || 0) === i;
+                  return (
+                    <button key={i} type="button" className={`skin-chip ${on ? 'sel' : ''} ${have ? 'owned' : ''}`} onClick={() => { sfx('click'); setSelSkin(i); }}>
+                      <span className="skin-dot" style={{ background: `linear-gradient(135deg, ${s.fur} 50%, ${s.belly || s.fur2} 50%)` }} />
+                      <span>{s.name}</span>
+                      {eq ? <em className="chip-tag">EM USO</em> : have ? <em className="chip-tag ok">SEU</em> : s.price ? <Bones n={s.price} /> : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
           {!d.art ? <div className="note">Esta raça chega numa próxima atualização da coleção (falta a sprite sheet).</div>
             : owned ? (
-              <>
-                <div className="skins">
-                  {d.skins.map((s, i) => {
-                    const have = (p.skins[d.id] || [0]).includes(i);
-                    const on = (p.skinSel[d.id] || 0) === i;
-                    return <Btn key={i} small color={on ? 'green' : have ? 'blue' : 'gray'} onClick={() => buyFx(buySkin(d.id, i))}>{s.name}{!have && s.price ? <> — <Bones n={s.price} /></> : ''}</Btn>;
-                  })}
-                </div>
-                <Btn disabled={p.dog === d.id} onClick={() => { update(q => { q.dog = d.id; }); pushLoadout(); sfx('bark'); toast(`${d.name} selecionado!`); }}>{p.dog === d.id ? 'SELECIONADO' : 'SELECIONAR'}</Btn>
-              </>
+              <div className="buy-row">
+                {!haveSkin ? (
+                  <Btn color="green" disabled={p.bones < (skinObj.price || 0)} onClick={() => setConfirm({
+                    title: `Pelagem "${skinObj.name}" (${d.name})`,
+                    subtitle: 'Desbloqueia e equipa esta pelagem no seu cachorro.',
+                    price: skinObj.price || 0,
+                    preview: <PetPreview dogId={d.id} skin={selSkin} hat={p.hat} collar={p.collar} weaponId={p.weapon} weaponLevel={p.weapons[p.weapon] || 1} size={140} controls={false} />,
+                    run: () => { const ok = buySkin(d.id, selSkin); buyFx(ok); if (ok) { pushLoadout(); toast(`Pelagem ${skinObj.name} adquirida!`, '#60ff90'); } },
+                  })}>COMPRAR PELAGEM <Bones n={skinObj.price || 0} /></Btn>
+                ) : !equippedSkin ? (
+                  <Btn color="blue" onClick={() => { buyFx(buySkin(d.id, selSkin)); pushLoadout(); toast(`Pelagem ${skinObj.name} equipada!`); }}>USAR PELAGEM "{skinObj.name.toUpperCase()}"</Btn>
+                ) : null}
+                <Btn disabled={p.dog === d.id} onClick={() => { update(q => { q.dog = d.id; }); pushLoadout(); sfx('bark'); toast(`${d.name} selecionado!`); }}>{p.dog === d.id ? 'RAÇA EM USO' : 'SELECIONAR RAÇA'}</Btn>
+              </div>
             ) : (
               <div className="buy-row">
-                <Btn disabled={p.bones < d.price} onClick={() => { const ok = buyDog(d.id); buyFx(ok); if (ok) { toast(`${d.name} entrou para a matilha!`, '#60ff90'); pushLoadout(); } }}>COMPRAR <Bones n={d.price} /></Btn>
+                <Btn disabled={p.bones < d.price} onClick={() => setConfirm({
+                  title: `Desbloquear ${d.name}`,
+                  subtitle: `"${d.nick}" entrará para a sua matilha.`,
+                  price: d.price,
+                  preview: <PetPreview dogId={d.id} skin={0} hat={p.hat} collar={p.collar} weaponId={p.weapon} weaponLevel={p.weapons[p.weapon] || 1} size={140} controls={false} />,
+                  run: () => { const ok = buyDog(d.id); buyFx(ok); if (ok) { setSelSkin(0); toast(`${d.name} entrou para a matilha!`, '#60ff90'); pushLoadout(); } },
+                })}>COMPRAR <Bones n={d.price} /></Btn>
                 {ch && <Btn color={st === 'challenge' ? 'green' : 'gray'} disabled={st !== 'challenge'} onClick={() => buyFx(claimDogChallenge(d.id))}>DESAFIO: {ch.text} ({Math.min(ch.goal, Math.floor(p.stats[ch.stat] || 0))}/{ch.goal})</Btn>}
               </div>
             )}
         </div>
       </div>
+      <ConfirmModal info={confirm} bones={p.bones} onCancel={() => setConfirm(null)} onConfirm={() => { const fn = confirm?.run; setConfirm(null); if (fn) fn(); }} />
     </Frame>
   );
 }
@@ -111,6 +158,7 @@ function Arsenal() {
   const p = useStore(profile);
   const [sel, setSel] = useState(p.weapon);
   const [filter, setFilter] = useState('todas');
+  const [confirm, setConfirm] = useState(null);
   const w = WEAPON_MAP[sel];
   const lv = p.weapons[sel] || 0;
   const s = weaponStats(sel, Math.max(1, lv));
@@ -120,9 +168,10 @@ function Arsenal() {
   if (s.explode) specials.push(`Explode (raio ${s.explode.r})`); if (s.slip) specials.push('Faz escorregar'); if (s.bubble) specials.push('Prende em bolhas');
   if (s.boomerang) specials.push('Vai e volta'); if (s.cloud) specials.push('Nuvem tóxica'); if (s.burn) specials.push('Queima'); if (s.homing) specials.push('Teleguiado');
   if (s.burst) specials.push(`Rajada de ${s.burst.n}`); if (s.spinup) specials.push('Precisa aquecer');
+  const upCost = lv && lv < WEAPON_MAX_LEVEL ? weaponUpgradeCost(w, lv) : 0;
   return (
     <Frame title="ARSENAL" onClose={close} wide>
-      <div className="tabs">{[['todas', 'Todas'], ['criativa', 'Engraçadas'], ['real', 'Reais'], ['minhas', 'Minhas']].map(([k, l]) => <Btn key={k} small color={filter === k ? 'gold' : 'gray'} onClick={() => setFilter(k)}>{l}</Btn>)}</div>
+      <div className="tabs">{[['todas', 'Todas'], ['criativa', 'Engraçadas'], ['real', 'Reais'], ['minhas', 'Minhas']].map(([k, l]) => <Btn key={k} small color={filter === k ? 'gold' : 'gray'} onClick={() => setFilter(k)}>{l}</Btn>)}<span className="spacer" /><Bones n={p.bones} big /></div>
       <div className="split">
         <div className="grid weapons">
           {list.map(x => (
@@ -136,8 +185,12 @@ function Arsenal() {
         </div>
         <div className="detail">
           <div className="detail-head">
-            <WeaponIcon id={w.id} size={110} />
-            <div><h2>{w.name}</h2><Rarity r={w.rarity} /> <span className="type">{w.type === 'real' ? 'Arma real' : 'Arma criativa'}</span></div>
+            <PetPreview dogId={p.dog} skin={p.skinSel[p.dog] || 0} hat={p.hat} collar={p.collar} weaponId={w.id} weaponLevel={Math.max(1, lv)} size={132} controls={false} badge={!lv ? 'PRÉVIA' : null} />
+            <div>
+              <WeaponIcon id={w.id} size={68} />
+              <h2>{w.name}</h2>
+              <Rarity r={w.rarity} /> <span className="type">{w.type === 'real' ? 'Arma real' : 'Arma criativa'}</span>
+            </div>
           </div>
           <p className="desc">{w.desc}</p>
           <div className="wstats">
@@ -148,17 +201,35 @@ function Arsenal() {
           </div>
           {specials.length > 0 && <div className="specials">{specials.map(x => <span key={x}>{x}</span>)}</div>}
           <div className="variants">
-            {RARITY_ORDER.map((r, i) => <div key={r} className={`variant ${lv >= i + 1 || (i === 5 && false) ? 'on' : ''}`} title={i < 5 ? `Visual no nível ${i + 1}` : 'Visual da evolução'}><WeaponIcon id={w.id} variant={r} size={40} /></div>)}
+            {RARITY_ORDER.map((r, i) => <div key={r} className={`variant ${lv >= i + 1 ? 'on' : ''}`} title={i < 5 ? `Visual no nível ${i + 1}` : 'Visual da evolução'}><WeaponIcon id={w.id} variant={r} size={40} /></div>)}
           </div>
           {w.evo && <div className="ability frame-mini"><Icon name="evo" size={36} /><div><b>Evolução: {w.evo.name}</b><div>{w.evo.desc}</div><div className="cd">Aparece como carta durante a partida (a partir da onda 3).</div></div></div>}
           {lv ? (
             <div className="buy-row">
               <Btn disabled={p.weapon === w.id} onClick={() => { update(q => { q.weapon = w.id; }); pushLoadout(); toast(`${w.name} equipada!`); }}>{p.weapon === w.id ? 'EQUIPADA' : 'EQUIPAR'}</Btn>
-              {lv < WEAPON_MAX_LEVEL ? <Btn color="green" disabled={p.bones < weaponUpgradeCost(w, lv)} onClick={() => { const ok = upgradeWeapon(w.id); buyFx(ok); if (ok) { toast(`${w.name} subiu para o nível ${lv + 1}!`, '#60ff90'); pushLoadout(); } }}>MELHORAR NV {lv + 1} <Bones n={weaponUpgradeCost(w, lv)} /></Btn> : <span className="maxed">NÍVEL MÁXIMO</span>}
+              {lv < WEAPON_MAX_LEVEL ? (
+                <Btn color="green" disabled={p.bones < upCost} onClick={() => setConfirm({
+                  title: `Melhorar ${w.name} para Nível ${lv + 1}`,
+                  subtitle: 'Aumenta o dano, atributos e evolui o visual da arma.',
+                  price: upCost,
+                  preview: <WeaponIcon id={w.id} variant={RARITY_ORDER[Math.min(4, lv)]} size={96} />,
+                  confirmLabel: 'CONFIRMAR MELHORIA',
+                  run: () => { const ok = upgradeWeapon(w.id); buyFx(ok); if (ok) { toast(`${w.name} subiu para o nível ${lv + 1}!`, '#60ff90'); pushLoadout(); } },
+                })}>MELHORAR NV {lv + 1} <Bones n={upCost} /></Btn>
+              ) : <span className="maxed">NÍVEL MÁXIMO</span>}
             </div>
-          ) : <Btn disabled={p.bones < w.price} onClick={() => { const ok = buyWeapon(w.id); buyFx(ok); if (ok) { toast(`${w.name} desbloqueada!`, '#60ff90'); pushLoadout(); } }}>DESBLOQUEAR <Bones n={w.price} /></Btn>}
+          ) : (
+            <Btn disabled={p.bones < w.price} onClick={() => setConfirm({
+              title: `Desbloquear ${w.name}`,
+              subtitle: w.desc,
+              price: w.price,
+              preview: <PetPreview dogId={p.dog} skin={p.skinSel[p.dog] || 0} hat={p.hat} collar={p.collar} weaponId={w.id} weaponLevel={1} size={136} controls={false} />,
+              run: () => { const ok = buyWeapon(w.id); buyFx(ok); if (ok) { toast(`${w.name} desbloqueada!`, '#60ff90'); pushLoadout(); } },
+            })}>DESBLOQUEAR <Bones n={w.price} /></Btn>
+          )}
         </div>
       </div>
+      <ConfirmModal info={confirm} bones={p.bones} onCancel={() => setConfirm(null)} onConfirm={() => { const fn = confirm?.run; setConfirm(null); if (fn) fn(); }} />
     </Frame>
   );
 }
@@ -167,7 +238,12 @@ function Arsenal() {
 function Shop() {
   const p = useStore(profile);
   const [tab, setTab] = useState('chests');
+  const [selHat, setSelHat] = useState(p.hat || 'none');
   const [reveal, setReveal] = useState(null);
+  const [confirm, setConfirm] = useState(null);
+  const hatObj = HAT_MAP[selHat] || HATS[0];
+  const haveHat = p.hats.includes(hatObj.id);
+  const usingHat = p.hat === hatObj.id;
   return (
     <Frame title="LOJA DO SEU ZÉ" onClose={close} wide>
       <div className="tabs">{[['chests', 'Baús de Armas'], ['hats', 'Chapéus'], ['maps', 'Mapas']].map(([k, l]) => <Btn key={k} small color={tab === k ? 'gold' : 'gray'} onClick={() => setTab(k)}>{l}</Btn>)}<span className="spacer" /><Bones n={p.bones} big /></div>
@@ -179,23 +255,55 @@ function Shop() {
               <h3>{c.name}</h3>
               <p>{c.desc}</p>
               <div className="odds">{Object.entries(c.weights).map(([r, v]) => <span key={r} style={{ color: RARITIES[r].color }}>{RARITIES[r].name} {Math.round(v / Object.values(c.weights).reduce((a, b) => a + b, 0) * 100)}%</span>)}</div>
-              <Btn disabled={p.bones < c.price} onClick={() => { const r = openChest(c.id); buyFx(!!r); if (r) setReveal(r); }}>ABRIR <Bones n={c.price} /></Btn>
+              <Btn disabled={p.bones < c.price} onClick={() => setConfirm({
+                title: `Abrir ${c.name}`,
+                subtitle: c.desc,
+                price: c.price,
+                preview: <Icon name="chest" size={72} />,
+                confirmLabel: 'ABRIR BAÚ',
+                run: () => { const r = openChest(c.id); buyFx(!!r); if (r) setReveal(r); },
+              })}>ABRIR <Bones n={c.price} /></Btn>
             </div>
           ))}
         </div>
       )}
       {tab === 'hats' && (
-        <div className="grid hats">
-          {HATS.map(h => {
-            const have = p.hats.includes(h.id);
-            return (
-              <button key={h.id} className={`tile ${p.hat === h.id ? 'sel' : ''}`} onClick={() => buyFx(buyHat(h.id))}>
-                {h.id !== 'none' ? <img className="px" src={hatURL(h.id, 6)} alt="" /> : <div className="soon-box">—</div>}
-                <div className="tile-name">{h.name}</div>
-                {have ? <div className="stars">{p.hat === h.id ? 'USANDO' : 'USAR'}</div> : <div className="price-sm"><Bones n={h.price} /></div>}
-              </button>
-            );
-          })}
+        <div className="split">
+          <div className="grid hats">
+            {HATS.map(h => {
+              const have = p.hats.includes(h.id);
+              return (
+                <button key={h.id} className={`tile ${selHat === h.id ? 'sel' : ''} ${have ? '' : 'locked-soft'}`} onClick={() => { sfx('click'); setSelHat(h.id); }}>
+                  {h.id !== 'none' ? <img className="px" src={hatURL(h.id, 6)} alt="" /> : <div className="soon-box" style={{ width: 48, height: 42 }}>—</div>}
+                  <div className="tile-name">{h.name}</div>
+                  {p.hat === h.id && <div className="tag-eq">USANDO</div>}
+                  {have ? <div className="stars">{p.hat === h.id ? 'EM USO' : 'ADQUIRIDO'}</div> : <div className="price-sm"><Bones n={h.price} /></div>}
+                </button>
+              );
+            })}
+          </div>
+          <div className="detail shop-preview-pane">
+            <PetPreview
+              dogId={p.dog} skin={p.skinSel[p.dog] || 0} hat={hatObj.id} collar={p.collar}
+              weaponId={p.weapon} weaponLevel={p.weapons[p.weapon] || 1} size={185}
+              badge={!haveHat ? 'PRÉVIA NO SEU PET' : usingHat ? 'EQUIPADO' : 'JÁ ADQUIRIDO'}
+            />
+            <h2>{hatObj.name}</h2>
+            <div className="note">Visualizando em <b>{p.name || DOG_MAP[p.dog]?.name}</b> ({DOG_MAP[p.dog]?.name}). Toque nos chapéus ao lado para experimentar antes de comprar!</div>
+            {haveHat ? (
+              <Btn color={usingHat ? 'gray' : 'blue'} disabled={usingHat} onClick={() => { buyFx(buyHat(hatObj.id)); pushLoadout(); toast(hatObj.id === 'none' ? 'Chapéu removido.' : `${hatObj.name} equipado!`); }}>
+                {usingHat ? 'EM USO NO SEU PET' : hatObj.id === 'none' ? 'TIRAR CHAPÉU' : 'EQUIPAR NO PET'}
+              </Btn>
+            ) : (
+              <Btn color="green" disabled={p.bones < hatObj.price} onClick={() => setConfirm({
+                title: `Comprar ${hatObj.name}`,
+                subtitle: ` Fica disponível para todos os seus cachorros no lobby e nas partidas.`,
+                price: hatObj.price,
+                preview: <PetPreview dogId={p.dog} skin={p.skinSel[p.dog] || 0} hat={hatObj.id} collar={p.collar} weaponId={p.weapon} weaponLevel={p.weapons[p.weapon] || 1} size={145} controls={false} />,
+                run: () => { const ok = buyHat(hatObj.id); buyFx(ok); if (ok) { pushLoadout(); toast(`${hatObj.name} comprado e equipado!`, '#60ff90'); } },
+              })}>COMPRAR CHAPÉU <Bones n={hatObj.price} /></Btn>
+            )}
+          </div>
         </div>
       )}
       {tab === 'maps' && (
@@ -204,8 +312,19 @@ function Shop() {
             const un = mapUnlocked(m.id);
             return (
               <div key={m.id} className="shop-card frame-mini">
+                <div className={`map-thumb t-${m.layout}`} style={{ width: '100%' }} />
                 <h3>{m.name}</h3><p>{m.desc}</p>
-                {un ? <span className="maxed">DESBLOQUEADO</span> : <><div className="note">Alcance a onda {m.unlockWave} ou compre:</div><Btn disabled={p.bones < m.price} onClick={() => buyFx(buyMap(m.id))}>COMPRAR <Bones n={m.price} /></Btn></>}
+                {un ? <span className="maxed">DESBLOQUEADO</span> : (
+                  <>
+                    <div className="note">Alcance a onda {m.unlockWave} ou compre:</div>
+                    <Btn disabled={p.bones < m.price} onClick={() => setConfirm({
+                      title: `Desbloquear mapa: ${m.name}`,
+                      subtitle: m.desc,
+                      price: m.price,
+                      run: () => { const ok = buyMap(m.id); buyFx(ok); if (ok) toast(`Mapa ${m.name} desbloqueado!`, '#60ff90'); },
+                    })}>COMPRAR <Bones n={m.price} /></Btn>
+                  </>
+                )}
               </div>
             );
           })}
@@ -223,6 +342,7 @@ function Shop() {
           </div>
         </div>
       )}
+      <ConfirmModal info={confirm} bones={p.bones} onCancel={() => setConfirm(null)} onConfirm={() => { const fn = confirm?.run; setConfirm(null); if (fn) fn(); }} />
     </Frame>
   );
 }
@@ -230,8 +350,10 @@ function Shop() {
 // ------------------------------------------------------------ ACADEMIA
 function Academy() {
   const p = useStore(profile);
+  const [confirm, setConfirm] = useState(null);
   return (
     <Frame title="ACADEMIA CANINA — MELHORIAS PERMANENTES" onClose={close} wide>
+      <div className="tabs"><span className="note">Melhorias permanentes valem para todos os seus cachorros.</span><span className="spacer" /><Bones n={p.bones} big /></div>
       <div className="perm-list">
         {PERMS.map(pm => {
           const lv = p.perms[pm.id] || 0;
@@ -241,11 +363,21 @@ function Academy() {
               <Icon name={pm.icon} size={40} />
               <div className="perm-info"><b>{pm.name}</b><div>{pm.desc}</div>
                 <div className="pips">{Array.from({ length: pm.max }, (_, i) => <i key={i} className={i < lv ? 'on' : ''} />)}</div></div>
-              {lv < pm.max ? <Btn disabled={p.bones < cost} onClick={() => { const ok = buyPerm(pm.id); buyFx(ok); if (ok) pushLoadout(); }}>TREINAR <Bones n={cost} /></Btn> : <span className="maxed">MÁXIMO</span>}
+              {lv < pm.max ? (
+                <Btn disabled={p.bones < cost} onClick={() => setConfirm({
+                  title: `Treinar ${pm.name} (Nível ${lv + 1}/${pm.max})`,
+                  subtitle: pm.desc,
+                  price: cost,
+                  preview: <Icon name={pm.icon} size={64} />,
+                  confirmLabel: 'CONFIRMAR TREINO',
+                  run: () => { const ok = buyPerm(pm.id); buyFx(ok); if (ok) { pushLoadout(); toast(`${pm.name} nível ${lv + 1}!`, '#60ff90'); } },
+                })}>TREINAR <Bones n={cost} /></Btn>
+              ) : <span className="maxed">MÁXIMO</span>}
             </div>
           );
         })}
       </div>
+      <ConfirmModal info={confirm} bones={p.bones} onCancel={() => setConfirm(null)} onConfirm={() => { const fn = confirm?.run; setConfirm(null); if (fn) fn(); }} />
     </Frame>
   );
 }
@@ -454,32 +586,93 @@ function Events({ engine }) {
 function Salon() {
   const p = useStore(profile);
   const d = DOG_MAP[p.dog];
+  const [selSkin, setSelSkin] = useState(p.skinSel[p.dog] || 0);
+  const [selHat, setSelHat] = useState(p.hat || 'none');
+  const [confirm, setConfirm] = useState(null);
+  const skinObj = d.skins[selSkin] || d.skins[0];
+  const haveSkin = (p.skins[d.id] || [0]).includes(selSkin);
+  const eqSkin = (p.skinSel[d.id] || 0) === selSkin;
+  const hatObj = HAT_MAP[selHat] || HATS[0];
+  const haveHat = p.hats.includes(hatObj.id);
+  const eqHat = p.hat === hatObj.id;
+  const isPreview = !haveSkin || !haveHat || !eqSkin || !eqHat;
   return (
     <Frame title="SALÃO DE BELEZA CANINO" onClose={close} wide>
       <div className="split">
-        <div className="detail" style={{ textAlign: 'center' }}>
-          <div className="preview-dog">
-            <img src={frameURL(p.dog, 'idle', 0, 200) || frameURL(p.dog, 'run', 0, 200)} alt="" style={{ height: 150 }} />
-            {p.hat !== 'none' && <img className="px preview-hat" src={hatURL(p.hat, 8)} alt="" />}
+        <div className="detail shop-preview-pane">
+          <PetPreview
+            dogId={p.dog} skin={selSkin} hat={selHat} collar={p.collar}
+            weaponId={p.weapon} weaponLevel={p.weapons[p.weapon] || 1} size={200}
+            badge={!haveSkin || !haveHat ? 'PRÉVIA NO SEU PET' : isPreview ? 'TESTANDO VISUAL' : 'VISUAL ATUAL'}
+          />
+          <h2>{p.name || d.name}</h2>
+          <div className="note">{d.name} • Pelagem <b>{skinObj.name}</b> • Chapéu <b>{hatObj.name}</b></div>
+          <Bones n={p.bones} big />
+          <div className="buy-row" style={{ justifyContent: 'center' }}>
+            {!haveSkin && (
+              <Btn color="green" disabled={p.bones < (skinObj.price || 0)} onClick={() => setConfirm({
+                title: `Comprar pelagem "${skinObj.name}" (${d.name})`,
+                subtitle: 'Aplica esta pelagem ao seu pet.',
+                price: skinObj.price || 0,
+                preview: <PetPreview dogId={p.dog} skin={selSkin} hat={selHat} collar={p.collar} weaponId={p.weapon} weaponLevel={p.weapons[p.weapon] || 1} size={145} controls={false} />,
+                run: () => { const ok = buySkin(d.id, selSkin); buyFx(ok); if (ok) { pushLoadout(); toast(`Pelagem ${skinObj.name} comprada!`, '#60ff90'); } },
+              })}>COMPRAR PELAGEM <Bones n={skinObj.price || 0} /></Btn>
+            )}
+            {haveSkin && !eqSkin && (
+              <Btn color="blue" small onClick={() => { buyFx(buySkin(d.id, selSkin)); pushLoadout(); toast(`Pelagem ${skinObj.name} aplicada!`); }}>USAR PELAGEM</Btn>
+            )}
+            {!haveHat && (
+              <Btn color="green" disabled={p.bones < hatObj.price} onClick={() => setConfirm({
+                title: `Comprar ${hatObj.name}`,
+                subtitle: 'Disponível para todos os seus cachorros.',
+                price: hatObj.price,
+                preview: <PetPreview dogId={p.dog} skin={selSkin} hat={selHat} collar={p.collar} weaponId={p.weapon} weaponLevel={p.weapons[p.weapon] || 1} size={145} controls={false} />,
+                run: () => { const ok = buyHat(hatObj.id); buyFx(ok); if (ok) { pushLoadout(); toast(`${hatObj.name} comprado e equipado!`, '#60ff90'); } },
+              })}>COMPRAR CHAPÉU <Bones n={hatObj.price} /></Btn>
+            )}
+            {haveHat && !eqHat && (
+              <Btn color="blue" small onClick={() => { buyFx(buyHat(hatObj.id)); pushLoadout(); toast(hatObj.id === 'none' ? 'Chapéu removido.' : `${hatObj.name} equipado!`); }}>{hatObj.id === 'none' ? 'TIRAR CHAPÉU' : 'USAR CHAPÉU'}</Btn>
+            )}
+            {isPreview && (
+              <Btn color="gray" small onClick={() => { sfx('click'); setSelSkin(p.skinSel[p.dog] || 0); setSelHat(p.hat || 'none'); }}>RESETAR PRÉVIA</Btn>
+            )}
           </div>
-          <h2>{d.name}</h2>
         </div>
         <div className="detail">
+          <h3>Pelagem de {d.name}</h3>
+          <div className="skins">
+            {d.skins.map((s, i) => {
+              const have = (p.skins[d.id] || [0]).includes(i);
+              const eq = (p.skinSel[d.id] || 0) === i;
+              return (
+                <button key={i} type="button" className={`skin-chip ${selSkin === i ? 'sel' : ''} ${have ? 'owned' : ''}`} onClick={() => { sfx('click'); setSelSkin(i); }}>
+                  <span className="skin-dot" style={{ background: `linear-gradient(135deg, ${s.fur} 50%, ${s.belly || s.fur2} 50%)` }} />
+                  <span>{s.name}</span>
+                  {eq ? <em className="chip-tag">EM USO</em> : have ? <em className="chip-tag ok">SEU</em> : s.price ? <Bones n={s.price} /> : null}
+                </button>
+              );
+            })}
+          </div>
           <h3>Chapéu</h3>
           <div className="grid hats small">
-            {HATS.map(h => (
-              <button key={h.id} className={`tile ${p.hat === h.id ? 'sel' : ''} ${p.hats.includes(h.id) ? '' : 'locked'}`} onClick={() => { const ok = buyHat(h.id); buyFx(ok); if (ok) pushLoadout(); }}>
-                {h.id !== 'none' ? <img className="px" src={hatURL(h.id, 5)} alt="" /> : <span>—</span>}
-                <div className="tile-name">{h.name}</div>
-                {!p.hats.includes(h.id) && <div className="price-sm"><Bones n={h.price} /></div>}
-              </button>
-            ))}
+            {HATS.map(h => {
+              const have = p.hats.includes(h.id);
+              return (
+                <button key={h.id} className={`tile ${selHat === h.id ? 'sel' : ''} ${have ? '' : 'locked-soft'}`} onClick={() => { sfx('click'); setSelHat(h.id); }}>
+                  {h.id !== 'none' ? <img className="px" src={hatURL(h.id, 5)} alt="" /> : <span>—</span>}
+                  <div className="tile-name">{h.name}</div>
+                  {p.hat === h.id && <div className="tag-eq">USANDO</div>}
+                  {!have ? <div className="price-sm"><Bones n={h.price} /></div> : <div className="stars">{p.hat === h.id ? 'EM USO' : 'SEU'}</div>}
+                </button>
+              );
+            })}
           </div>
-          <h3>Cor da coleira</h3>
+          <h3>Cor da coleira (grátis)</h3>
           <div className="colors">{COLLARS.map(c => <button key={c} className={`color ${p.collar === c ? 'sel' : ''}`} style={{ background: c }} onClick={() => { update(q => { q.collar = c; }); pushLoadout(); sfx('click'); }} />)}</div>
-          <div className="note">Pelagens alternativas de cada raça ficam no Canil. Os cosméticos aparecem para os seus amigos no co-op.</div>
+          <div className="note">Toque em qualquer item para ver como fica no seu pet antes de confirmar a compra. Os cosméticos aparecem para os seus amigos no co-op!</div>
         </div>
       </div>
+      <ConfirmModal info={confirm} bones={p.bones} onCancel={() => setConfirm(null)} onConfirm={() => { const fn = confirm?.run; setConfirm(null); if (fn) fn(); }} />
     </Frame>
   );
 }
@@ -529,6 +722,12 @@ function Settings({ engine }) {
         <AccountPanel engine={engine} />
         <VolumeSliders settings={s} />
         <FireModePicker value={s.fireMode} />
+        <div className="fire-modes">
+          <b>Controles na tela (celular / tablet)</b>
+          {[['auto', 'Automático (detecta toque)'], ['on', 'Sempre mostrar'], ['off', 'Ocultar']].map(([k, l]) => (
+            <label key={k} className="check"><input type="radio" name="touchmode" checked={(s.touchControls || 'auto') === k} onChange={() => setSetting('touchControls', k)} /> {l}</label>
+          ))}
+        </div>
         {[['autoAim', 'Mira automática no gato mais próximo'], ['shake', 'Tremor de tela'], ['lights', 'Iluminação dinâmica'], ['showNames', 'Mostrar nomes dos aliados']].map(([k, l]) => (
           <label key={k} className="check"><input type="checkbox" checked={!!s[k]} onChange={e => setSetting(k, e.target.checked)} /> {l}</label>
         ))}

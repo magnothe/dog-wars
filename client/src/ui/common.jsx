@@ -1,8 +1,8 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { RARITIES } from '../../../shared/data/rarity.js';
-import { frameURL } from '../game/atlas.js';
-import { iconURL, itemURL } from '../game/sprites.js';
-import { weaponIconKey, weaponArtKey } from '../game/art.js';
+import { frameURL, has } from '../game/atlas.js';
+import { iconURL, itemURL, getHat } from '../game/sprites.js';
+import { weaponIconKey, weaponArtKey, dogFrame, dogWorldH, charScale, drawFrame, weaponFrame, weaponScale } from '../game/art.js';
 import { sfx } from '../game/audio.js';
 
 export function Frame({ title, onClose, children, wide, className = '' }) {
@@ -67,3 +67,155 @@ export function Stat({ label, value, max = 1, color = '#ffd040' }) {
 }
 
 export const fmtTime = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+// Preview animado ao vivo do pet (mostra raça, pelagem/skin, coleira, chapéu e arma antes de comprar)
+export function PetPreview({
+  dogId = 'dachshund', skin = 0, hat = 'none', collar = '#e03030',
+  weaponId = null, weaponLevel = 1, size = 180, controls = true, badge = null,
+}) {
+  const canvasRef = useRef(null);
+  const [moving, setMoving] = useState(false);
+  const [flip, setFlip] = useState(false);
+  const [showWep, setShowWep] = useState(!!weaponId);
+
+  useEffect(() => {
+    let raf = 0;
+    const t0 = performance.now();
+    const render = now => {
+      const c = canvasRef.current;
+      if (!c) return;
+      const ctx = c.getContext('2d');
+      const W = c.width, H = c.height;
+      const time = (now - t0) / 1000;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, W, H);
+
+      // fundo vitrine com tapete/pedestal
+      const g = ctx.createRadialGradient(W / 2, H * 0.55, 8, W / 2, H * 0.55, W * 0.52);
+      g.addColorStop(0, 'rgba(130, 80, 195, 0.45)');
+      g.addColorStop(1, 'rgba(20, 12, 32, 0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+
+      const Z = Math.max(3.2, Math.min(5.6, H / 38));
+      const wx = (W / Z) / 2;
+      const wy = (H / Z) * 0.74;
+      ctx.save();
+      ctx.scale(Z, Z);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+
+      // pedestal
+      ctx.fillStyle = 'rgba(18, 10, 28, 0.55)';
+      ctx.beginPath(); ctx.ellipse(wx, wy + 2.2, 15.5, 5.2, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#3d2459';
+      ctx.beginPath(); ctx.ellipse(wx, wy + 1.2, 14.5, 4.6, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = '#ffd040';
+      ctx.lineWidth = 0.7;
+      ctx.beginPath(); ctx.ellipse(wx, wy + 1.2, 13.5, 4.0, 0, 0, Math.PI * 2); ctx.stroke();
+
+      const ws = dogWorldH(dogId);
+      const sc = charScale(dogId, 'dog', ws);
+      const anim = moving ? 'run' : (has(dogId, 'idle') ? 'idle' : 'run');
+      const fi = moving ? Math.floor(time * 10) : (has(dogId, 'idle') ? Math.floor(time * 3) : 0);
+      const f = dogFrame(dogId, anim, fi, skin || 0);
+      if (f) {
+        const bob = moving ? Math.abs(Math.sin(time * 12)) * 0.9 : Math.sin(time * 2.5) * 0.25;
+        ctx.fillStyle = 'rgba(0,0,0,0.32)';
+        ctx.beginPath(); ctx.ellipse(wx, wy + 0.6, f.w * sc * 0.38, 2.6, 0, 0, Math.PI * 2); ctx.fill();
+        drawFrame(ctx, f, wx, wy - bob, sc, flip, 1);
+        const fw = f.w * sc, fh = f.h * sc;
+        const dir = flip ? -1 : 1;
+
+        if (collar) {
+          const cx = wx + dir * fw * 0.21, cy = wy - fh * 0.5 - bob;
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.rotate(dir * 0.32);
+          ctx.fillStyle = '#120a18'; ctx.fillRect(-2.6, -1.5, 5.2, 3);
+          ctx.fillStyle = collar; ctx.fillRect(-2.1, -1, 4.2, 2);
+          ctx.fillStyle = '#120a18'; ctx.fillRect(-1.1, 1.1, 2.2, 2.1);
+          ctx.fillStyle = '#ffd040'; ctx.fillRect(-0.7, 1.4, 1.4, 1.4);
+          ctx.restore();
+        }
+        if (hat && hat !== 'none') {
+          const hatImg = getHat(hat);
+          if (hatImg) {
+            const hx = wx + dir * fw * 0.3, hy = wy - fh * 0.95 - bob;
+            ctx.save();
+            ctx.translate(hx, hy);
+            if (flip) ctx.scale(-1, 1);
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(hatImg, -5, -5, 10, 7);
+            ctx.imageSmoothingEnabled = true;
+            ctx.restore();
+          }
+        }
+        if (showWep && weaponId) {
+          const wf = weaponFrame(weaponId, weaponLevel || 1, false);
+          if (wf) {
+            const s = weaponScale(weaponId, wf);
+            const aim = flip ? Math.PI - Math.sin(time * 2) * 0.06 : Math.sin(time * 2) * 0.06;
+            const hx = wx + dir * 2, hy = wy - fh * 0.42 - bob;
+            ctx.save();
+            ctx.translate(hx, hy);
+            ctx.rotate(aim);
+            if (Math.cos(aim) < 0) ctx.scale(1, -1);
+            ctx.drawImage(wf.img, wf.sx, wf.sy, wf.w, wf.h, 3, -wf.h * s * 0.55, wf.w * s, wf.h * s);
+            ctx.restore();
+          }
+        }
+      }
+      ctx.restore();
+      raf = requestAnimationFrame(render);
+    };
+    raf = requestAnimationFrame(render);
+    return () => cancelAnimationFrame(raf);
+  }, [dogId, skin, hat, collar, weaponId, weaponLevel, moving, flip, showWep]);
+
+  const w = Math.round(size * 1.32), h = Math.round(size * 1.05);
+  return (
+    <div className="pet-preview frame-mini">
+      {badge && <div className="preview-badge">{badge}</div>}
+      <canvas ref={canvasRef} width={w} height={h} style={{ width: w, height: h }} onClick={() => { sfx('click'); setFlip(v => !v); }} title="Toque para girar o pet" />
+      {controls && (
+        <div className="preview-ctrls">
+          <button type="button" className={`pv-btn ${moving ? 'on' : ''}`} onClick={() => { sfx('click'); setMoving(v => !v); }}>{moving ? 'Correndo' : 'Parado'}</button>
+          <button type="button" className="pv-btn" onClick={() => { sfx('click'); setFlip(v => !v); }}>Virar ↔</button>
+          {weaponId && <button type="button" className={`pv-btn ${showWep ? 'on' : ''}`} onClick={() => { sfx('click'); setShowWep(v => !v); }}>Arma</button>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// Modal de confirmação de compra para evitar compras acidentais com 1 clique/toque
+export function ConfirmModal({ info, bones, onCancel, onConfirm }) {
+  if (!info) return null;
+  const canAfford = bones >= info.price;
+  const after = Math.max(0, bones - info.price);
+  return (
+    <div className="modal-back confirm-back" onMouseDown={e => { if (e.target === e.currentTarget) onCancel(); }}>
+      <div className="frame modal dialog confirm-modal">
+        <div className="frame-title">
+          <span>CONFIRMAR COMPRA</span>
+          <button className="x" onClick={() => { sfx('click'); onCancel(); }}>✕</button>
+        </div>
+        <div className="frame-body confirm-body">
+          {info.preview && <div className="confirm-preview">{info.preview}</div>}
+          <div className="confirm-title">{info.title}</div>
+          {info.subtitle && <div className="confirm-sub">{info.subtitle}</div>}
+          <div className="confirm-summary frame-mini">
+            <div><span>Preço</span><Bones n={info.price} /></div>
+            <div><span>Seus ossinhos</span><Bones n={bones} /></div>
+            <div className="confirm-after"><span>Saldo após a compra</span>{canAfford ? <Bones n={after} /> : <b style={{ color: '#ff6060' }}>Ossinhos insuficientes</b>}</div>
+          </div>
+          <div className="confirm-actions">
+            <Btn color="gray" onClick={onCancel}>CANCELAR</Btn>
+            <Btn color="green" disabled={!canAfford} onClick={onConfirm}>{info.confirmLabel || 'CONFIRMAR COMPRA'}</Btn>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

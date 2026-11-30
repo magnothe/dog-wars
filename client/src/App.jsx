@@ -6,6 +6,8 @@ import { Engine } from './game/engine.js';
 import { initAudio, sfx } from './game/audio.js';
 import { Hud } from './ui/Hud.jsx';
 import { Menus } from './ui/Menus.jsx';
+import { TouchControls } from './ui/TouchControls.jsx';
+import { touchStore } from './game/input.js';
 import { Bones, Icon, Portrait, WeaponIcon } from './ui/common.jsx';
 import { netState, detectMode } from './game/net.js';
 import { TitleScreen } from './ui/Title.jsx';
@@ -18,6 +20,7 @@ export default function App() {
   const engineRef = useRef(null);
   const screen = useStore(ui, s => s.screen);
   const loadError = useStore(ui, s => s.loadError);
+  const isTouch = useStore(touchStore, t => t.detected);
 
   useEffect(() => {
     let dead = false;
@@ -40,12 +43,13 @@ export default function App() {
   }, []);
 
   return (
-    <div className="app" onMouseDown={() => initAudio()}>
-      <canvas ref={canvasRef} className={`game-canvas ${screen === 'game' ? 'nocursor' : ''}`} />
+    <div className="app" onMouseDown={() => initAudio()} onTouchStart={() => initAudio()}>
+      <canvas ref={canvasRef} className={`game-canvas ${screen === 'game' && !isTouch ? 'nocursor' : ''}`} />
       {screen === 'loading' && <Loading error={loadError} />}
       {screen === 'title' && <TitleScreen engine={engineRef.current} />}
-      {screen === 'hub' && <HubOverlay />}
+      {screen === 'hub' && <HubOverlay isTouch={isTouch} />}
       {screen === 'game' && <Hud engine={engineRef.current} />}
+      <TouchControls engine={engineRef.current} />
       {(screen === 'hub' || screen === 'game') && <Menus engine={engineRef.current} />}
       <Banner />
       <Toasts />
@@ -95,7 +99,7 @@ const TOP = [
   ['events', 'Eventos', 'clover'], ['customize', 'Salão', 'hat'], ['settings', 'Config.', 'gear'],
 ];
 
-function HubOverlay() {
+function HubOverlay({ isTouch }) {
   const p = useStore(profile);
   const prompt = useStore(ui, s => s.prompt);
   const menu = useStore(ui, s => s.menu);
@@ -124,11 +128,15 @@ function HubOverlay() {
       </div>
       {room && !menu && (
         <div className="room-mini frame-mini" onClick={() => ui.set({ menu: 'multiplayer' })}>
-          <b>SALA {room.code}</b> — {room.players.length} jogador(es) • clique para abrir o lobby da sala
+          <b>SALA {room.code}</b> — {room.players.length} jogador(es) • toque/clique para abrir a sala
         </div>
       )}
-      {prompt && !menu && <div className="prompt">Pressione <b>E</b> para entrar: <b>{prompt.name}</b></div>}
-      {!menu && <div className="hub-hint">Ande pelo lobby com <b>WASD</b> e interaja com os estabelecimentos com <b>E</b> — ou use os botões acima.</div>}
+      {prompt && !menu && (
+        <button type="button" className="prompt prompt-btn" onClick={() => { sfx('click'); ui.set({ menu: prompt.id }); }}>
+          {isTouch ? <>Toque para entrar: <b>{prompt.name}</b></> : <>Pressione <b>E</b> (ou clique) para entrar: <b>{prompt.name}</b></>}
+        </button>
+      )}
+      {!menu && !isTouch && <div className="hub-hint">Ande pelo lobby com <b>WASD</b> e interaja com os estabelecimentos com <b>E</b> — ou use os botões acima.</div>}
     </>
   );
 }

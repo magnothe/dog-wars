@@ -5,12 +5,14 @@ import { makeCanvas } from './pixel.js';
 const pages = [];
 let loaded = false;
 
+const ATLAS_VER = 'v2';
+
 export function loadAtlas() {
   return Promise.all(ATLAS.pages.map((src, i) => new Promise((res, rej) => {
     const img = new Image();
     img.onload = () => { pages[i] = img; res(); };
     img.onerror = () => rej(new Error('Falha ao carregar ' + src));
-    img.src = '/' + src;
+    img.src = '/' + src + '?' + ATLAS_VER;
   }))).then(() => { loaded = true; });
 }
 

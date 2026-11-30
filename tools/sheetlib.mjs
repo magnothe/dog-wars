@@ -7,12 +7,24 @@ export async function loadRGB(file) {
 }
 
 // Pixel "magenta-ish" (fundo das folhas, células e linhas de grade)
-export function isBg(r, g, b, extra) {
-  if (r - g > 55 && b - g > 35 && r > 110 && b > 85 && Math.abs(r - b) < 120) return true;
-  if (extra) for (const c of extra) if (Math.abs(r - c[0]) + Math.abs(g - c[1]) + Math.abs(b - c[2]) < (c[3] || 40)) return true;
+export function isBg(r, g, b, extra, strictMagenta = false) {
+  if (strictMagenta) {
+    if (r > 135 && b > 108 && r - g > 65 && b - g > 48 && b - r < 24) return true;
+  } else {
+    if (r - g > 55 && b - g > 35 && r > 110 && b > 85 && Math.abs(r - b) < 120) return true;
+  }
+  if (extra) {
+    const mx = Math.max(r, g, b);
+    for (const c of extra) {
+      if (c[4] && mx < c[4]) continue; // protege contorno escuro da pixel art
+      if (Math.abs(r - c[0]) + Math.abs(g - c[1]) + Math.abs(b - c[2]) < (c[3] || 40)) return true;
+    }
+  }
   return false;
 }
-function isFringe(r, g, b) { return r - g > 30 && b - g > 15 && r > 90; }
+function isFringe(r, g, b, strict) {
+  return strict ? (r > 120 && b > 95 && r - g > 45 && b - g > 30 && b - r < 28) : (r - g > 30 && b - g > 15 && r > 90);
+}
 
 // Retorna alpha mask (Uint8Array 0/1) com fundo removido por flood fill a partir das bordas.
 export function keyBackground(img, opts = {}) {
@@ -20,15 +32,16 @@ export function keyBackground(img, opts = {}) {
   const n = w * h;
   const bg = new Uint8Array(n);
   const st = new Int32Array(n);
+  const strict = !!opts.strictMagenta;
   let sp = 0;
   const tryPush = i => {
     if (bg[i]) return;
     const o = i * 3;
-    if (isBg(data[o], data[o + 1], data[o + 2], opts.extra)) { bg[i] = 1; st[sp++] = i; }
+    if (isBg(data[o], data[o + 1], data[o + 2], opts.extra, strict)) { bg[i] = 1; st[sp++] = i; }
   };
   if (opts.global) {
     // remove todo pixel de fundo, mesmo cercado (para folhas com células)
-    for (let i = 0; i < n; i++) { const o = i * 3; if (isBg(data[o], data[o + 1], data[o + 2], opts.extra)) bg[i] = 1; }
+    for (let i = 0; i < n; i++) { const o = i * 3; if (isBg(data[o], data[o + 1], data[o + 2], opts.extra, strict)) bg[i] = 1; }
   } else {
     for (let x = 0; x < w; x++) { tryPush(x); tryPush((h - 1) * w + x); }
     for (let y = 0; y < h; y++) { tryPush(y * w); tryPush(y * w + w - 1); }
@@ -61,7 +74,7 @@ export function keyBackground(img, opts = {}) {
       if (bg[i]) continue;
       if (!(bg[i - 1] || bg[i + 1] || bg[i - w] || bg[i + w])) continue;
       const o = i * 3;
-      if (isFringe(data[o], data[o + 1], data[o + 2])) kill.push(i);
+      if (isFringe(data[o], data[o + 1], data[o + 2], strict)) kill.push(i);
     }
     for (const i of kill) bg[i] = 1;
   }

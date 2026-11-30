@@ -1,6 +1,8 @@
 // Ligação entre as entidades do jogo e a arte do atlas: tamanhos no mundo, animações e substitutos.
 import { has, count, frame, frameCanvas } from './atlas.js';
+import { makeCanvas } from './pixel.js';
 import { enemyDef } from '../../../shared/data/cats.js';
+import { DOG_MAP } from '../../../shared/data/dogs.js';
 import { RARITY_ORDER } from '../../../shared/data/rarity.js';
 
 // Altura no mundo (unidades) de cada cachorro em pé
@@ -77,6 +79,78 @@ export function catFrame(type, anim, i) {
   return frame(a.id, an, idx);
 }
 
+// ---------------------------------------------------------------- skins de cachorro
+const hexRgb = h => {
+  const s = (h || '#888888').replace('#', '');
+  return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)];
+};
+const dogSkinCache = new Map();
+export function dogFrame(dogId, anim, fi = 0, skinIdx = 0) {
+  const n = count(dogId, anim);
+  if (!n) return null;
+  const idx = ((fi % n) + n) % n;
+  const base = frame(dogId, anim, idx);
+  if (!base || !skinIdx) return base;
+  const d = DOG_MAP[dogId];
+  const s1 = d && d.skins && d.skins[skinIdx];
+  if (!s1) return base;
+  const key = `${dogId}/${anim}/${idx}/${skinIdx}`;
+  let cached = dogSkinCache.get(key);
+  if (cached) return cached;
+  const c = makeCanvas(base.w, base.h);
+  const ctx = c.getContext('2d');
+  ctx.drawImage(base.img, base.sx, base.sy, base.w, base.h, 0, 0, base.w, base.h);
+  const im = ctx.getImageData(0, 0, base.w, base.h);
+  const px = im.data;
+  const s0 = d.skins[0] || s1;
+  const [f0r, f0g, f0b] = hexRgb(s0.fur);
+  const baseLum = Math.max(0.18, Math.min(0.82, (0.299 * f0r + 0.587 * f0g + 0.114 * f0b) / 255));
+  const cDark = hexRgb(s1.fur2 || s1.fur);
+  const cMid = hexRgb(s1.fur);
+  const cHi = hexRgb(s1.belly || s1.fur);
+  const merle = s1.pattern === 'merle';
+  const tan = s1.pattern === 'tan';
+  for (let y = 0; y < base.h; y++) {
+    for (let x = 0; x < base.w; x++) {
+      const i = (y * base.w + x) * 4;
+      if (px[i + 3] < 20) continue;
+      const r = px[i], g = px[i + 1], b = px[i + 2];
+      const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+      // preserva contorno preto, pupilas e focinho escuro
+      if (mx < 44) continue;
+      // preserva brilho branco puro do olho
+      if (mn > 244 && x > base.w * 0.55 && y < base.h * 0.45) continue;
+      const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+      const rel = Math.max(0, Math.min(1, 0.5 + (lum - baseLum) * 1.35));
+      let tr, tg, tb;
+      if (tan && (y > base.h * 0.62 || (x > base.w * 0.62 && y > base.h * 0.36 && rel > 0.48))) {
+        tr = cHi[0]; tg = cHi[1]; tb = cHi[2];
+      } else if (merle && ((((x >> 2) * 73) ^ ((y >> 2) * 151)) & 7) < 2) {
+        tr = cDark[0]; tg = cDark[1]; tb = cDark[2];
+      } else if (rel < 0.5) {
+        const k = rel / 0.5;
+        tr = cDark[0] + (cMid[0] - cDark[0]) * k;
+        tg = cDark[1] + (cMid[1] - cDark[1]) * k;
+        tb = cDark[2] + (cMid[2] - cDark[2]) * k;
+      } else {
+        const k = (rel - 0.5) / 0.5;
+        tr = cMid[0] + (cHi[0] - cMid[0]) * k;
+        tg = cMid[1] + (cHi[1] - cMid[1]) * k;
+        tb = cMid[2] + (cHi[2] - cMid[2]) * k;
+      }
+      const shade = 0.65 + lum * 0.55;
+      px[i] = Math.max(0, Math.min(255, Math.round(tr * shade * 0.82 + r * 0.18)));
+      px[i + 1] = Math.max(0, Math.min(255, Math.round(tg * shade * 0.82 + g * 0.18)));
+      px[i + 2] = Math.max(0, Math.min(255, Math.round(tb * shade * 0.82 + b * 0.18)));
+      px[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(im, 0, 0);
+  cached = { img: c, sx: 0, sy: 0, w: c.width, h: c.height };
+  dogSkinCache.set(key, cached);
+  return cached;
+}
+
 // ---------------------------------------------------------------- armas
 const WEAPON_LEN = {
   pistol: 11, dual_pistols: 12, revolver: 13, smg: 13, shotgun: 19, ak47: 21, assault_rifle: 20, sniper: 25, minigun: 20,
@@ -93,12 +167,59 @@ export function weaponVariant(level = 1, evolved = false) {
   return RARITY_ORDER[Math.max(0, Math.min(4, (level | 0) - 1))];
 }
 
+// Pré-processa o sprite da arma em canvas 100% opaco com contorno escuro nítido (evita aspecto transparente ao reduzir/rotacionar)
+const weaponSpriteCache = new Map();
 export function weaponFrame(wid, level = 1, evolved = false) {
   const sub = WEAPON_SUB[wid];
   let id = wid, v = weaponVariant(level, evolved);
   if (sub) { id = sub.id; if (sub.fixed) v = sub.fixed; if (sub.prefix) v = sub.prefix + v; }
-  if (wid === 'banana_gun' && evolved && has('banana_gun', 'evo')) return frame('banana_gun', 'evo', 0);
-  return frame(id, v, 0) || frame(id, sub && sub.prefix ? sub.prefix + 'comum' : 'comum', 0);
+  const isBananaEvo = wid === 'banana_gun' && evolved && has('banana_gun', 'evo');
+  const cacheKey = isBananaEvo ? 'banana_gun:evo' : `${id}:${v}`;
+  let out = weaponSpriteCache.get(cacheKey);
+  if (out) return out;
+  const rf = isBananaEvo ? frame('banana_gun', 'evo', 0) : (frame(id, v, 0) || frame(id, sub && sub.prefix ? sub.prefix + 'comum' : 'comum', 0));
+  if (!rf) return null;
+  const targetW = Math.min(rf.w, Math.max(48, Math.round((WEAPON_LEN[wid] || 15) * 4.2)));
+  const s = targetW / rf.w;
+  const w = Math.max(4, Math.round(rf.w * s)) + 2, h = Math.max(4, Math.round(rf.h * s)) + 2;
+  const c = makeCanvas(w, h);
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(rf.img, rf.sx, rf.sy, rf.w, rf.h, 1, 1, w - 2, h - 2);
+  const im = ctx.getImageData(0, 0, w, h);
+  const d = im.data;
+  const solid = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) {
+    const a = d[i * 4 + 3];
+    if (a >= 75) {
+      // desfaz pré-multiplicação de borda e força alfa 100% opaco
+      if (a < 255) {
+        const k = 255 / a;
+        d[i * 4] = Math.min(255, Math.round(d[i * 4] * k));
+        d[i * 4 + 1] = Math.min(255, Math.round(d[i * 4 + 1] * k));
+        d[i * 4 + 2] = Math.min(255, Math.round(d[i * 4 + 2] * k));
+      }
+      d[i * 4 + 3] = 255;
+      solid[i] = 1;
+    } else {
+      d[i * 4 + 3] = 0;
+    }
+  }
+  // contorno escuro de 1px ao redor da silhueta para destacar sobre grama/areia
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (solid[i]) continue;
+      if ((x > 0 && solid[i - 1]) || (x < w - 1 && solid[i + 1]) || (y > 0 && solid[i - w]) || (y < h - 1 && solid[i + w])) {
+        d[i * 4] = 18; d[i * 4 + 1] = 10; d[i * 4 + 2] = 24; d[i * 4 + 3] = 255;
+      }
+    }
+  }
+  ctx.putImageData(im, 0, 0);
+  out = { img: c, sx: 0, sy: 0, w, h };
+  weaponSpriteCache.set(cacheKey, out);
+  return out;
 }
 
 export function weaponScale(wid, f) { return f ? (WEAPON_LEN[wid] || 15) / f.w : 0.2; }

@@ -30,6 +30,7 @@ export class Engine {
     this.last = performance.now();
     this.hudT = 0;
     this.input.onKey = (k) => this.onKey(k);
+    this.input.onWorldTap = (sx, sy) => this.onWorldTap(sx, sy);
     addEventListener('resize', () => this.renderer.resize());
     this.applySettings();
     profile.subscribe(() => this.applySettings());
@@ -55,10 +56,39 @@ export class Engine {
       else if (st.menu) ui.set({ menu: null });
     }
     if (k === 'KeyF' && ui.get().screen === 'game') {
-      const cur = profile.get().settings.fireMode || 'manual';
-      const next = FIRE_MODES[(FIRE_MODES.indexOf(cur) + 1) % FIRE_MODES.length];
-      setSetting('fireMode', next);
-      toast('Modo de tiro: ' + FIRE_LABEL[next], '#80d0ff', 1600);
+      this.cycleFireMode();
+    }
+  }
+
+  cycleFireMode() {
+    const cur = profile.get().settings.fireMode || 'manual';
+    const next = FIRE_MODES[(FIRE_MODES.indexOf(cur) + 1) % FIRE_MODES.length];
+    setSetting('fireMode', next);
+    sfx('click');
+    toast('Modo de tiro: ' + FIRE_LABEL[next], '#80d0ff', 1600);
+  }
+
+  onWorldTap(sx, sy) {
+    initAudio();
+    const st = ui.get();
+    if (st.screen === 'hub' && !st.menu && this.scene && this.scene.kind === 'hub') {
+      const w = this.renderer.screenToWorld(sx, sy);
+      for (const b of HUB_BUILDINGS) {
+        if (w.x >= b.x - 10 && w.x <= b.x + b.w + 10 && w.y >= b.y - 16 && w.y <= b.y + b.h + 16) {
+          sfx('click');
+          ui.set({ menu: b.id });
+          return;
+        }
+      }
+      const pad = this.scene.map.launchPad;
+      if (Math.hypot(w.x - pad.x, (w.y - pad.y) * 1.3) < pad.r + 14) {
+        sfx('click');
+        ui.set({ menu: 'play' });
+      }
+    } else if (st.screen === 'game' && !st.paused && !st.cards && !st.over && this.scene && this.scene.me) {
+      const w = this.renderer.screenToWorld(sx, sy);
+      const me = this.scene.me;
+      this.input.lastAimAngle = Math.atan2(w.y - (me.y - 6), w.x - me.x);
     }
   }
 
@@ -218,9 +248,15 @@ class HubScene {
     const st = ui.get();
     const busy = !!st.menu || st.screen !== 'hub';
     const mv = busy ? { mx: 0, my: 0 } : inp.move();
-    const mw = engine.renderer.screenToWorld(inp.mouse.x, inp.mouse.y);
-    me.aim = Math.atan2(mw.y - (me.y - 6), mw.x - me.x);
-    if (Math.abs(mv.mx) > 0.1) me.aim = mv.mx < 0 ? Math.PI : 0;
+    engine.renderer.touchActive = inp.isTouch;
+    if (inp.isTouch) {
+      if (Math.hypot(mv.mx, mv.my) > 0.1) me.aim = Math.atan2(mv.my, mv.mx);
+      else me.aim = inp.lastAimAngle || 0;
+    } else {
+      const mw = engine.renderer.screenToWorld(inp.mouse.x, inp.mouse.y);
+      me.aim = Math.atan2(mw.y - (me.y - 6), mw.x - me.x);
+      if (Math.abs(mv.mx) > 0.1) me.aim = mv.mx < 0 ? Math.PI : 0;
+    }
     tickPlayerTimers(me, dt);
     if (!busy && inp.pressed('ShiftLeft')) tryDodge(me, mv);
     movePlayer(me, mv, dt, map, null);
@@ -244,7 +280,7 @@ class HubScene {
         if (!o) { o = { x: p.hub?.x || map.playerSpawn.x + 20, y: p.hub?.y || map.playerSpawn.y, tx: p.hub?.x, ty: p.hub?.y, facing: 1 }; this.others.set(p.id, o); }
         if (o.tx !== undefined && o.tx) { o.x += (o.tx - o.x) * Math.min(1, dt * 10); o.y += (o.ty - o.y) * Math.min(1, dt * 10); }
         const lo = p.loadout;
-        view.players.push({ id: p.id, name: p.name, x: o.x, y: o.y, dogId: lo.dogId, skin: lo.skin, hat: lo.hat, weaponId: lo.weaponId, wl: lo.weaponLevel,
+        view.players.push({ id: p.id, name: p.name, x: o.x, y: o.y, dogId: lo.dogId, skin: lo.skin, hat: lo.hat, collar: lo.collar, weaponId: lo.weaponId, wl: lo.weaponLevel,
           facing: o.facing || 1, moving: !!o.moving, aim: (o.facing || 1) < 0 ? Math.PI : 0, connected: p.connected ? 1 : 0, buffs: {} });
       }
       this.sendT -= dt;
@@ -253,6 +289,7 @@ class HubScene {
     engine.renderer.mouse = { ...inp.mouse };
     engine.renderer.follow(me, map, dt, false);
     const time = engine.time;
+    const useTouchHint = inp.isTouch;
     engine.renderer.draw(view, this.mapView, {
       dt, time, me, meId: 'me', showNames: true, crosshair: false,
       extraFloor: (ctx, t) => drawLaunchPad(ctx, pad, t),
@@ -262,10 +299,10 @@ class HubScene {
           ctx.save(); ctx.translate(b.x + b.w / 2, b.y - 2); ctx.scale(0.9, 0.9);
           drawText(ctx, b.name, 0, 0, hl ? '#ffd040' : '#ffffff', 1, '#120a18', 'center');
           ctx.restore();
-          if (hl) { ctx.save(); ctx.translate(b.door.x, b.door.y - 4 + Math.sin(time * 6) * 1.5); ctx.scale(0.8, 0.8); drawText(ctx, '[E] ENTRAR', 0, 0, '#ffd040', 1, '#120a18', 'center'); ctx.restore(); }
+          if (hl) { ctx.save(); ctx.translate(b.door.x, b.door.y - 4 + Math.sin(time * 6) * 1.5); ctx.scale(0.8, 0.8); drawText(ctx, useTouchHint ? 'TOQUE P/ ENTRAR' : '[E] ENTRAR', 0, 0, '#ffd040', 1, '#120a18', 'center'); ctx.restore(); }
         }
         ctx.save(); ctx.translate(pad.x, pad.y - 30); ctx.scale(0.8, 0.8);
-        drawText(ctx, onPad ? '[E] JOGAR!' : 'ARENA', 0, 0, onPad ? '#ffd040' : '#ffe0a0', 1, '#120a18', 'center');
+        drawText(ctx, onPad ? (useTouchHint ? 'TOQUE P/ JOGAR!' : '[E] JOGAR!') : 'ARENA', 0, 0, onPad ? '#ffd040' : '#ffe0a0', 1, '#120a18', 'center');
         ctx.restore();
       },
       ambient: 0,
@@ -307,17 +344,25 @@ function losClear(map, x0, y0, x1, y1) {
   return true;
 }
 
-// Mira e disparo conforme o modo escolhido.
+// Mira e disparo conforme o modo escolhido (suporta mouse + joystick direito de toque).
 // smart: procura o gato visível mais próximo dentro do alcance da arma; atira e mira sozinho nele.
 function fireControl(engine, me, enemies, map, blocked) {
   const s = profile.get().settings;
   const mode = s.fireMode || 'manual';
-  const mouseDown = engine.input.mouse.down;
-  const mw = engine.renderer.screenToWorld(engine.input.mouse.x, engine.input.mouse.y);
-  const mouseAim = Math.atan2(mw.y - (me.y - 6), mw.x - me.x);
-  if (blocked) return { aim: mouseAim, look: mw, firing: false };
+  const inp = engine.input;
+  engine.renderer.touchActive = inp.isTouch;
+  const touchFiring = inp.touchFiring && inp.touchAim !== null;
+  const mouseDown = inp.mouse.down;
+  const mw = engine.renderer.screenToWorld(inp.mouse.x, inp.mouse.y);
+  const baseAim = inp.isTouch ? (inp.touchAim ?? inp.lastAimAngle ?? 0) : Math.atan2(mw.y - (me.y - 6), mw.x - me.x);
+  const baseLook = inp.isTouch ? { x: me.x + Math.cos(baseAim) * 70, y: me.y + Math.sin(baseAim) * 70 } : mw;
+  if (blocked) return { aim: baseAim, look: baseLook, firing: false };
+  if (touchFiring) {
+    const a = inp.touchAim;
+    return { aim: a, look: { x: me.x + Math.cos(a) * 85, y: me.y + Math.sin(a) * 85 }, firing: true };
+  }
   let target = null;
-  if (mode === 'smart' || s.autoAim) {
+  if (mode === 'smart' || s.autoAim || (inp.isTouch && mode === 'always')) {
     const w = WEAPON_MAP[me.weaponId];
     const range = (w ? w.range : 220) * (me.rangeMul || 1) + 8;
     let bd = range * range;
@@ -328,14 +373,19 @@ function fireControl(engine, me, enemies, map, blocked) {
     }
   }
   const targetAim = target ? Math.atan2(target.y - 4 - (me.y - 6), target.x - me.x) : null;
-  let aim = mouseAim, firing = false;
-  if (mode === 'manual') { firing = mouseDown; if (s.autoAim && targetAim !== null) aim = targetAim; }
-  else if (mode === 'always') { firing = true; if (s.autoAim && targetAim !== null) aim = targetAim; }
-  else { // smart: o mouse pressionado tem prioridade (mira manual)
-    if (mouseDown) { firing = true; }
+  let aim = baseAim, firing = false;
+  if (mode === 'manual') {
+    firing = !inp.isTouch && mouseDown;
+    if (s.autoAim && targetAim !== null) aim = targetAim;
+  } else if (mode === 'always') {
+    firing = true;
+    if ((s.autoAim || inp.isTouch) && targetAim !== null) aim = targetAim;
+  } else { // smart: mouse ou analógico direito têm prioridade
+    if (!inp.isTouch && mouseDown) { firing = true; }
     else if (targetAim !== null) { firing = true; aim = targetAim; }
   }
-  return { aim, look: mw, firing };
+  const look = inp.isTouch ? { x: me.x + Math.cos(aim) * 65, y: me.y + Math.sin(aim) * 65 } : mw;
+  return { aim, look, firing };
 }
 
 // ======================================================================= SOLO
