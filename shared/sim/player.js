@@ -2,9 +2,9 @@ import { DOG_MAP } from '../data/dogs.js';
 import { weaponStats } from '../data/weapons.js';
 import { collideCircle, zoneAt } from './mapgen.js';
 
-export const DODGE_TIME = 0.24;
-export const DODGE_SPEED = 235;
-export const DODGE_CD = 1.1;
+export const DODGE_TIME = 0.26;
+export const DODGE_SPEED = 260;
+export const DODGE_CD = 0.85;
 export const PLAYER_R = 6;
 
 // Recalcula atributos a partir do cachorro, cartas (mods), melhorias permanentes (perm) e evento.
@@ -34,7 +34,7 @@ export function computeStats(p, ev = {}) {
 }
 
 export function playerSpeed(p, map, world) {
-  let s = p.speed;
+  let s = p.speed * 1.1;
   if (p.buffs.speed > 0) s *= p.buffs.speedMul || 1.2;
   if (p.firing && p.weapon && p.weapon.slowMove) s *= p.weapon.slowMove;
   if (world && world.storm) s *= 0.85;
@@ -73,7 +73,7 @@ export function movePlayer(p, input, dt, map, world) {
   } else {
     const s = playerSpeed(p, map, world);
     tvx = input.mx * s; tvy = input.my * s;
-    const k = 1 - Math.exp(-dt * 16);
+    const k = 1 - Math.exp(-dt * 22);
     p.vx += (tvx - p.vx) * k; p.vy += (tvy - p.vy) * k;
   }
   const z = zoneAt(map, p.x, p.y);
@@ -82,8 +82,10 @@ export function movePlayer(p, input, dt, map, world) {
   p.x += (p.vx + px) * dt; p.y += (p.vy + py) * dt;
   const hit = collideCircle(map, p, p.r);
   if (hit && p.dashT > 0 && p.dashStopOnWall) p.dashT = Math.min(p.dashT, 0.02);
-  p.moving = Math.hypot(p.vx, p.vy) > 12;
-  p.facing = Math.cos(p.aim) < 0 ? -1 : 1;
+  p.moving = Math.hypot(p.vx, p.vy) > 10;
+  if (p.firing) p.facing = Math.cos(p.aim) < 0 ? -1 : 1;
+  else if (Math.abs(p.vx) > 10) p.facing = p.vx < 0 ? -1 : 1;
+  else p.facing = Math.cos(p.aim) < 0 ? -1 : 1;
 }
 
 export function tryDodge(p, input) {

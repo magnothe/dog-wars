@@ -2,7 +2,7 @@
 // do World da simulação — serve tanto para o modo solo quanto para os snapshots da rede.
 import { frame, frameCanvas, count, has } from './atlas.js';
 import { drawText, lightSprite, makeCanvas, whiteOf } from './pixel.js';
-import { getHat, getItem, getCrate } from './sprites.js';
+import { getHat, getItem, getCrate, getDog } from './sprites.js';
 import { charScale, dogWorldH, catWorldH, drawFrame, dogFrame, catFrame, weaponFrame, weaponScale, PROJ_ART, catArt, setSnap } from './art.js';
 import { RARITIES } from '../../../shared/data/rarity.js';
 import { WEAPON_MAP } from '../../../shared/data/weapons.js';
@@ -355,55 +355,177 @@ export class Renderer {
     ctx.fillRect(x - 1, y - 1, 2, 2);
   }
 
-  // ---------------------------------------------------------------- cachorro
+  // ---------------------------------------------------------------- cachorro (com inclinação direcional W/S/A/D, giro suave e cambalhota)
   drawDog(ctx, p, time, isMe, opts) {
+    const dt = opts.dt || 0.016;
     const id = p.dogId;
     const ws = dogWorldH(id);
-    const sc = charScale(id, 'dog', ws);
     const h = idHash(p.id);
     const recentShot = performance.now() - (this.lastShot.get(p.id) || 0) < 180;
+    const vx = p.vx || 0, vy = p.vy || 0;
+    const spd = Math.hypot(vx, vy);
+    const moving = !!(p.moving || spd > 10);
+    const targetDir = p.facing < 0 ? -1 : 1;
+    const backpedaling = moving && vx * targetDir < -12;
+
     let anim = 'idle', fi = 0;
-    if (p.dead || p.down) { anim = 'ko'; fi = count(id, 'ko') - 1; }
+    if (p.dead || p.down) { anim = 'ko'; fi = Math.max(0, count(id, 'ko') - 1); }
     else if (p.dashT > 0 || p.spinT > 0 || p.vortexT > 0 || p.jumpT > 0 || p.hoseT > 0) { anim = 'special'; fi = Math.floor(time * 12); }
     else if (p.flashT > 0.05) { anim = 'hurt'; fi = Math.floor(time * 10); }
-    else if (p.moving) { anim = 'run'; fi = Math.floor(time * (11 + (p.buffs && p.buffs.speed ? 6 : 0)) + h); }
+    else if (moving) {
+      anim = 'run';
+      const runRate = 12 + (p.buffs && p.buffs.speed ? 6 : 0);
+      fi = Math.floor((backpedaling ? -time : time) * runRate + h);
+    }
     else if (recentShot && has(id, 'attack')) { anim = 'attack'; fi = Math.floor(time * 10); }
-    else { anim = has(id, 'idle') ? 'idle' : 'run'; fi = has(id, 'idle') ? Math.floor(time * 3 + h) : 0; }
+    else { anim = has(id, 'idle') ? 'idle' : 'run'; fi = has(id, 'idle') ? Math.floor(time * 3.5 + h) : 0; }
     if (!has(id, anim)) anim = 'run';
-    const f = dogFrame(id, anim, fi, p.skin || 0);
-    if (!f) return;
-    const flip = p.facing < 0;
+
+    let f = dogFrame(id, anim, fi, p.skin || 0);
+    let sc = charScale(id, 'dog', ws);
+    let isProc = false;
+    if (!f) {
+      // fallback procedural para raças extras (ex.: Caramelo, Corgi, Pug, Beagle)
+      const expr = p.dead || p.down ? 'hurt' : moving || recentShot ? 'angry' : 'happy';
+      const proc = getDog(id, p.skin || 0, moving ? Math.abs(fi) % 4 : 0, expr, p.collar || '#e03030');
+      if (!proc || !proc.c) return;
+      f = { img: proc.c, sx: 0, sy: 0, w: proc.c.width, h: proc.c.height };
+      sc = ws / f.h;
+      isProc = true;
+    }
+
+    // Estado visual suave por personagem (giro A/D + inclinação W/S + poeira)
+    if (!this._dogAnim) this._dogAnim = new Map();
+    let st = this._dogAnim.get(p.id);
+    if (!st) {
+      st = { flipX: targetDir, tilt: 0, turnHop: 0, dustT: 0, lastDir: targetDir, lastVySign: 0 };
+      this._dogAnim.set(p.id, st);
+    }
+    if (st.lastDir !== targetDir && !p.down && !p.dead) {
+      st.lastDir = targetDir;
+      st.turnHop = 1;
+      if (moving) this.part({ x: p.x, y: p.y, vx: -targetDir * 24, vy: -10, life: 0.28, color: '#e2d2b5', size: 2, shape: 'c' });
+    }
+    const vySign = vy < -25 ? -1 : vy > 25 ? 1 : 0;
+    if (vySign && vySign !== st.lastVySign && !p.down && !p.dead) {
+      st.lastVySign = vySign;
+      this.part({ x: p.x + (Math.random() - 0.5) * 4, y: p.y, vx: (Math.random() - 0.5) * 18, vy: -vySign * 16, life: 0.26, color: '#e2d2b5', size: 1.9, shape: 'c' });
+    } else if (!vySign) st.lastVySign = 0;
+
+    // Interpola giro horizontal (efeito 3D elástico ao virar esquerda/direita)
+    const fk = 1 - Math.exp(-dt * 24);
+    st.flipX += (targetDir - st.flipX) * fk;
+    if (Math.abs(targetDir - st.flipX) < 0.02) st.flipX = targetDir;
+    st.turnHop = Math.max(0, st.turnHop - dt * 8);
+
+    // Inclinação direcional no espaço local do cão (+X = focinho, -Y = cima/W, +Y = baixo/S):
+    // W (vy < 0) gira focinho p/ cima (ângulo negativo); S (vy > 0) gira focinho p/ baixo (ângulo positivo)!
+    let wantTilt = 0;
+    if (!p.down && !p.dead) {
+      if (moving) {
+        const refSpd = Math.max(60, p.speed || 85);
+        const ny = Math.max(-1, Math.min(1, vy / refSpd));
+        const nx = Math.max(-1, Math.min(1, (vx * targetDir) / refSpd));
+        // Forte rotação vertical ao apertar W ou S, suave nas diagonais + leve inclinação de corrida
+        const pureVertBoost = 1 + (1 - Math.min(1, Math.abs(nx))) * 0.38;
+        wantTilt = ny * 0.44 * pureVertBoost + (nx > 0.2 ? 0.06 : nx < -0.2 ? -0.1 : 0);
+        // Balanço vivo das patas durante o galope
+        wantTilt += Math.sin(time * 16 + h) * 0.085;
+      } else {
+        // Leve balanço vivo em repouso (nunca fica "congelado")
+        wantTilt = Math.sin(time * 2.4 + h) * 0.03;
+      }
+    }
+    st.tilt += (wantTilt - st.tilt) * (1 - Math.exp(-dt * 18));
+
+    // Cambalhota 360° durante esquiva (Shift / Botão Direito)
+    const dodgeRoll = p.dodgeT > 0 ? (1 - p.dodgeT / 0.26) * TAU : 0;
+    const totalLocalRot = st.tilt + dodgeRoll;
+
+    // Poeira sutil das patinhas ao correr
+    if (moving && !p.down && !p.dead) {
+      st.dustT -= dt;
+      if (st.dustT <= 0) {
+        st.dustT = 0.13 + Math.random() * 0.07;
+        this.part({
+          x: p.x - (vx / (spd || 1)) * 5 + (Math.random() - 0.5) * 4,
+          y: p.y + (Math.random() - 0.5) * 2,
+          vx: -vx * 0.14 + (Math.random() - 0.5) * 10,
+          vy: -6 - Math.random() * 8,
+          life: 0.28, color: '#dfd0b2', size: 1.6, shape: 'c',
+        });
+      }
+    }
+
+    const flip = targetDir < 0;
     let y = p.y, x = p.x, alpha = 1;
-    if (p.jumpT > 0) y -= Math.sin((1 - p.jumpT / 0.45) * Math.PI) * 18;
+    if (p.jumpT > 0) y -= Math.sin((1 - p.jumpT / 0.45) * Math.PI) * 16;
     if (p.dead) alpha = 0.45;
     if (p.invulnT > 0 && !p.dashT && Math.floor(time * 20) % 2 === 0 && p.flashT <= 0) alpha *= 0.55;
-    // sombra
+
+    const fw = f.w * sc, fh = f.h * sc;
+    const hopLift = st.turnHop * 2.2 + (p.dodgeT > 0 ? Math.sin((1 - p.dodgeT / 0.26) * Math.PI) * 5.5 : 0);
+    const bob = (moving && !p.down ? Math.abs(Math.sin(time * 15 + h)) * 2.4 / this.zoom : 0) + hopLift;
+
+    // Squash & stretch orgânico (galope + respiração quando parado)
+    let sx = 1, sy = 1;
+    if (!p.down && !p.dead) {
+      if (moving) {
+        const stride = Math.cos(time * 30 + h);
+        sx = 1 + stride * 0.065;
+        sy = 1 - stride * 0.065;
+      } else {
+        const breath = Math.sin(time * 4.2 + h);
+        sx = 1 - breath * 0.03;
+        sy = 1 + breath * 0.035;
+      }
+    }
+
+    // Sombra dinâmica (acompanha altura do pulo/galope)
+    const shadowScale = Math.max(0.65, 1 - bob * 0.04);
     ctx.fillStyle = 'rgba(0,0,0,0.28)';
-    ctx.beginPath(); ctx.ellipse(p.x, p.y + 0.5, f.w * sc * 0.36, 2.8, 0, 0, TAU); ctx.fill();
-    // anel do jogador local / aliados
+    ctx.beginPath(); ctx.ellipse(p.x, p.y + 0.5, fw * 0.36 * shadowScale, 2.8 * shadowScale, 0, 0, TAU); ctx.fill();
+    // Anel do jogador local / aliados
     if (!p.dead) {
-      ctx.strokeStyle = isMe ? 'rgba(255,220,80,0.7)' : 'rgba(100,200,255,0.7)';
-      ctx.lineWidth = 0.8;
+      ctx.strokeStyle = isMe ? 'rgba(255,220,80,0.72)' : 'rgba(100,200,255,0.7)';
+      ctx.lineWidth = 0.85;
       ctx.beginPath(); ctx.ellipse(p.x, p.y + 0.5, 9, 3.6, 0, 0, TAU); ctx.stroke();
     }
-    // rastro da esquiva / corrida
+    // Rastro da esquiva / corrida especial
     if (p.dodgeT > 0 || p.dashT > 0) {
-      for (let i = 1; i <= 3; i++) drawFrame(ctx, f, x - (p.vx || 0) * 0.018 * i, y - (p.vy || 0) * 0.018 * i, sc, flip, 0.18 * (4 - i));
-      if (Math.random() < 0.5) this.part({ x: p.x, y: p.y, vx: -(p.vx || 0) * 0.1, vy: -8, life: 0.4, color: '#d8c8a8', size: 2.5, shape: 'c' });
+      for (let i = 1; i <= 3; i++) drawFrame(ctx, f, x - vx * 0.018 * i, y - vy * 0.018 * i, sc, flip, 0.18 * (4 - i));
+      if (Math.random() < 0.55) this.part({ x: p.x, y: p.y, vx: -vx * 0.12, vy: -8, life: 0.38, color: '#e6d6b8', size: 2.4, shape: 'c' });
     }
-    // squash ao correr
-    const bob = p.moving && !p.down ? Math.round(Math.abs(Math.sin(time * 14 + h)) * 2) / this.zoom : 0;
-    drawFrame(ctx, f, x, y - bob, sc, flip, alpha);
-    if (p.flashT > 0.05) { const c = frameCanvas(id, anim, ((fi % count(id, anim)) + count(id, anim)) % count(id, anim)); if (c) { ctx.globalCompositeOperation = 'lighter'; drawFrame(ctx, whiteOf(c), x, y, sc, flip, 0.6); ctx.globalCompositeOperation = 'source-over'; } }
-    const fw = f.w * sc, fh = f.h * sc;
-    // coleira com medalhinha
-    if (p.collar && !p.down && !p.dead) {
-      const dir = flip ? -1 : 1;
-      const cx = x + dir * fw * 0.21, cy = y - fh * 0.5 - bob;
+
+    // Desenho unificado (corpo + flash + coleira + chapéu giram juntos com W/S/A/D e cambalhota!)
+    const pivotY = fh * 0.45;
+    const flipMag = Math.abs(st.flipX) < 0.18 ? (st.flipX < 0 ? -0.18 : 0.18) : st.flipX;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.translate(x, y - bob - pivotY);
+    ctx.scale(flipMag * sx, sy);
+    ctx.rotate(totalLocalRot);
+
+    ctx.drawImage(f.img || f, f.sx || 0, f.sy || 0, f.w, f.h, -fw / 2, -fh + pivotY, fw, fh);
+
+    if (p.flashT > 0.05 && !isProc) {
+      const cnt = count(id, anim);
+      const c = cnt ? frameCanvas(id, anim, ((fi % cnt) + cnt) % cnt) : null;
+      if (c) {
+        const wfCanvas = whiteOf(c);
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = alpha * 0.6;
+        ctx.drawImage(wfCanvas, -fw / 2, -fh + pivotY, fw, fh);
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = alpha;
+      }
+    }
+
+    // Coleira com medalhinha (acompanha inclinação do pescoço!)
+    if (p.collar && !p.down && !p.dead && !isProc) {
       ctx.save();
-      ctx.globalAlpha = alpha;
-      ctx.translate(cx, cy);
-      ctx.rotate(dir * 0.32);
+      ctx.translate(fw * 0.21, -fh * 0.05);
+      ctx.rotate(0.32);
       ctx.fillStyle = '#120a18';
       ctx.fillRect(-2.6, -1.5, 5.2, 3);
       ctx.fillStyle = p.collar;
@@ -414,28 +536,43 @@ export class Renderer {
       ctx.fillRect(-0.7, 1.4, 1.4, 1.4);
       ctx.restore();
     }
-    // chapéu
+
+    // Chapéu (acompanha inclinação da cabeça!)
     if (p.hat && p.hat !== 'none' && !p.down && !p.dead) {
       const hat = getHat(p.hat);
       if (hat) {
-        const hx = x + (flip ? -1 : 1) * fw * 0.3, hy = y - fh * 0.95 - bob;
-        ctx.save(); ctx.globalAlpha = alpha; ctx.translate(hx, hy); if (flip) ctx.scale(-1, 1);
-        ctx.imageSmoothingEnabled = false; ctx.drawImage(hat, -5, -5, 10, 7); ctx.imageSmoothingEnabled = true;
+        ctx.save();
+        ctx.translate(fw * 0.3, -fh * 0.5);
+        ctx.imageSmoothingEnabled = false;
+        ctx.drawImage(hat, -5, -5, 10, 7);
+        ctx.imageSmoothingEnabled = true;
         ctx.restore();
       }
     }
-    // arma girando com a mira
+    ctx.restore();
+    ctx.globalAlpha = 1;
+    // arma girando com a mira (ou acompanhando a direção da corrida quando não está atirando)
     if (!p.down && !p.dead && p.dashT <= 0 && p.vortexT <= 0) {
       const wf = weaponFrame(p.weaponId, p.wl || p.weaponLevel || 1, (p.ev || p.evolved || []).includes(p.weaponId));
       if (wf) {
+        const wantGunAim = (!p.firing && !recentShot && moving)
+          ? Math.atan2(vy * 0.85, Math.abs(vx) < 8 ? targetDir * 24 : vx)
+          : (p.aim || 0);
+        if (st.gunAim === undefined || p.firing || recentShot) {
+          st.gunAim = wantGunAim;
+        } else {
+          let da = ((wantGunAim - st.gunAim + Math.PI * 3) % TAU) - Math.PI;
+          st.gunAim += da * (1 - Math.exp(-dt * 20));
+        }
+        const drawAim = st.gunAim + (p.dodgeT > 0 ? dodgeRoll * targetDir : 0);
         const s = weaponScale(p.weaponId, wf);
         const kick = recentShot ? 1.5 : 0;
         const hx = Math.round((x + (flip ? -2 : 2)) * this.zoom) / this.zoom, hy = Math.round((y - fh * 0.42 - bob) * this.zoom) / this.zoom;
         ctx.save();
         ctx.globalAlpha = 1;
         ctx.translate(hx, hy);
-        ctx.rotate(p.aim);
-        if (Math.cos(p.aim) < 0) ctx.scale(1, -1);
+        ctx.rotate(drawAim);
+        if (Math.cos(drawAim) < 0) ctx.scale(1, -1);
         ctx.drawImage(wf.img, wf.sx, wf.sy, wf.w, wf.h, 3 - kick, -wf.h * s * 0.55, wf.w * s, wf.h * s);
         if (p.weaponId === 'dual_pistols') ctx.drawImage(wf.img, wf.sx, wf.sy, wf.w, wf.h, 1 - kick, -wf.h * s * 0.55 + 4, wf.w * s, wf.h * s);
         ctx.restore();

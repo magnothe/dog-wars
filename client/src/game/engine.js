@@ -436,15 +436,15 @@ class HubScene {
     }
     if (!busy && inp.pressed('Space')) {
       sfx('bark');
+      me.jumpT = 0.36;
       engine.renderer.bubbles.push({ x: me.x, y: me.y - 22, str: 'AU AU!', t: 0.85 });
     }
+    const wantFire = !busy && (inp.isTouch ? inp.touchFiring : inp.mouse.down);
+    me.firing = wantFire;
     movePlayer(me, mv, dt, map, null);
-    if (!inp.isTouch) me.facing = Math.cos(me.aim) < -0.1 ? -1 : Math.cos(me.aim) > 0.1 ? 1 : me.facing;
-    else if (me.moving) me.facing = mv.mx < -0.1 ? -1 : mv.mx > 0.1 ? 1 : me.facing;
 
     // disparo livre no lobby (para testar armas/alcance nos alvos!)
     this.fireCd = Math.max(0, this.fireCd - dt);
-    const wantFire = !busy && (inp.isTouch ? inp.touchFiring : inp.mouse.down);
     if (wantFire && this.fireCd <= 0) {
       this.fireCd = this.firePractice();
     }
@@ -471,10 +471,13 @@ class HubScene {
       for (const p of room.players) {
         if (p.id === myNet) continue;
         let o = this.others.get(p.id);
-        if (!o) { o = { x: p.hub?.x || map.playerSpawn.x + 20, y: p.hub?.y || map.playerSpawn.y, tx: p.hub?.x, ty: p.hub?.y, facing: 1 }; this.others.set(p.id, o); }
-        if (o.tx !== undefined && o.tx) { o.x += (o.tx - o.x) * Math.min(1, dt * 10); o.y += (o.ty - o.y) * Math.min(1, dt * 10); }
+        if (!o) { o = { x: p.hub?.x || map.playerSpawn.x + 20, y: p.hub?.y || map.playerSpawn.y, tx: p.hub?.x, ty: p.hub?.y, facing: 1, vx: 0, vy: 0 }; this.others.set(p.id, o); }
+        if (o.tx !== undefined && o.tx) {
+          o.vx = (o.tx - o.x) * 8; o.vy = (o.ty - o.y) * 8;
+          o.x += (o.tx - o.x) * Math.min(1, dt * 10); o.y += (o.ty - o.y) * Math.min(1, dt * 10);
+        }
         const lo = p.loadout;
-        view.players.push({ id: p.id, name: p.name, x: o.x, y: o.y, dogId: lo.dogId, skin: lo.skin, hat: lo.hat, collar: lo.collar, weaponId: lo.weaponId, wl: lo.weaponLevel,
+        view.players.push({ id: p.id, name: p.name, x: o.x, y: o.y, vx: o.vx || 0, vy: o.vy || 0, dogId: lo.dogId, skin: lo.skin, hat: lo.hat, collar: lo.collar, weaponId: lo.weaponId, wl: lo.weaponLevel,
           facing: o.facing || 1, moving: !!o.moving, aim: (o.facing || 1) < 0 ? Math.PI : 0, connected: p.connected ? 1 : 0, buffs: {} });
       }
       this.sendT -= dt;
