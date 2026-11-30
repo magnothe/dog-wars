@@ -4,3 +4,4 @@
 assets_src/debug/
 assets_src/atlas-report.txt
 .vercel/
+.env*
