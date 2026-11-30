@@ -382,8 +382,12 @@ export function drawLaunchPad(ctx, pad, time) {
   ctx.fillStyle = g;
   ctx.beginPath(); ctx.ellipse(pad.x, pad.y, pad.r * 1.65, pad.r * 1.05, 0, 0, Math.PI * 2); ctx.fill();
 
-  const f = frame('hub', 'circle2', 0) || frame('hub', 'circle', 0);
-  if (f) drawFrame(ctx, f, pad.x, pad.y + pad.r * 0.75, (pad.r * 2.4) / f.w, false, 1, 0.75);
+  // medalhão de pedra redondo (recorte limpo, sem o quadrado de fundo), achatado na perspectiva do anel
+  const f = frame('hub', 'circle', 0);
+  if (f) {
+    const dw = pad.r * 2.25, dh = dw * 0.64;
+    ctx.drawImage(f.img, f.sx, f.sy, f.w, f.h, pad.x - dw / 2, pad.y - dh / 2, dw, dh);
+  }
 
   ctx.save();
   ctx.translate(pad.x, pad.y);

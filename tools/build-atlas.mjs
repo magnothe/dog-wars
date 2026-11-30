@@ -100,6 +100,111 @@ function cropKeyed(img, b, noHue, opt = {}) {
   return trimFrame(sub, fg, null, 0);
 }
 
+// Prédios/salas do lobby (vistos de cima) desenhados sobre magenta + grade escura.
+// mode 'room': o piso que ficou em magenta dentro da sala vira piso de verdade (cor do piso da sala) e a
+//              grade vira rejunte -> sala sólida, sem buracos nem tracejados.
+// mode 'cut' : fundo e grade ficam transparentes (objetos soltos: barraca, mural, portal, medalhão).
+function cropRoom(img, b, mode = 'room', floorHex, keep = []) {
+  const [x0, y0, x1, y1] = b.map(Math.round);
+  const w = x1 - x0, h = y1 - y0, N = w * h;
+  const C = new Uint8Array(N * 3);
+  for (let y = 0; y < h; y++) img.data.copy(C, y * w * 3, ((y0 + y) * img.w + x0) * 3, ((y0 + y) * img.w + x1) * 3);
+  // 0 = arte, 1 = magenta, 2 = linha da grade
+  const cls = new Uint8Array(N);
+  // áreas protegidas (arte rosa/roxa de propósito, ex.: cristal do portal): só o magenta puro sai
+  const kept = new Uint8Array(N);
+  for (const k of keep) for (let y = Math.max(0, k[1] - y0); y < Math.min(h, k[3] - y0); y++) for (let x = Math.max(0, k[0] - x0); x < Math.min(w, k[2] - x0); x++) kept[y * w + x] = 1;
+  for (let i = 0; i < N; i++) {
+    const r = C[i * 3], g = C[i * 3 + 1], bl = C[i * 3 + 2], mn = Math.min(r, bl);
+    if (kept[i]) { if (r > 225 && bl > 225 && g < 25) cls[i] = 1; continue; }
+    if (r > 150 && bl > 150 && g < 0.55 * mn) cls[i] = 1;
+    else if (r > 35 && bl > 35 && g < 0.62 * mn) cls[i] = 2;
+  }
+  // franjas de 1px entre magenta e grade/arte (JPEG): pixel cercado de fundo nos dois lados vira fundo
+  for (let pass = 0; pass < 2; pass++) for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const i = y * w + x;
+    if (cls[i]) continue;
+    const L = cls[i - 1], R = cls[i + 1], U = cls[i - w], D = cls[i + w];
+    if ((L && R) || (U && D)) cls[i] = (L === 1 || R === 1 || U === 1 || D === 1) && !(L === 2 || R === 2 || U === 2 || D === 2) ? 1 : 2;
+  }
+  // objetos soltos: só é fundo o que se liga à borda do recorte (o roxo do vórtice do portal fica)
+  if (mode === 'cut') {
+    const seen = new Uint8Array(N), st = [];
+    for (let x = 0; x < w; x++) { st.push(x, (h - 1) * w + x); }
+    for (let y = 0; y < h; y++) { st.push(y * w, y * w + w - 1); }
+    while (st.length) {
+      const i = st.pop();
+      if (seen[i] || !cls[i]) continue;
+      seen[i] = 1;
+      const x = i % w;
+      if (x > 0) st.push(i - 1); if (x < w - 1) st.push(i + 1); if (i >= w) st.push(i - w); if (i + w < N) st.push(i + w);
+    }
+    for (let i = 0; i < N; i++) {
+      if (!cls[i] || seen[i]) continue;
+      const r = C[i * 3], g = C[i * 3 + 1], bl = C[i * 3 + 2];
+      if (!(r > 215 && bl > 215 && g < 45)) cls[i] = 0; // magenta puro preso (entre correntes da placa) sai mesmo assim
+    }
+  }
+  // franja/manchas rosadas (mistura do magenta com a arte) encostadas no fundo
+  for (let pass = 0; pass < 40; pass++) {
+    const add = [];
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x;
+      if (cls[i] || kept[i]) continue;
+      const r = C[i * 3], g = C[i * 3 + 1], bl = C[i * 3 + 2];
+      if (r - g > 45 && bl - g > 40 && (cls[i - 1] || cls[i + 1] || cls[i - w] || cls[i + w])) add.push(i);
+    }
+    for (const i of add) cls[i] = 1;
+    if (!add.length) break;
+  }
+  // pedacinhos soltos de arte (letras da legenda, ruído) somem
+  const art = cls.map(v => (v ? 0 : 1));
+  const cc = components(art, w, h, 0, 1);
+  const areaOf = new Map(cc.comps.map(c => [c.id, c.area]));
+  const bigA = Math.max(...cc.comps.map(c => c.area));
+  for (let i = 0; i < N; i++) if (art[i] && (areaOf.get(cc.lab[i]) || 0) < Math.max(25, bigA * 0.004)) cls[i] = 1;
+  // área da sala: colunas/linhas majoritariamente cobertas de arte
+  let fx0 = 0, fx1 = -1, fy0 = 0, fy1 = -1;
+  if (mode === 'room') {
+    const colOk = x => { let n = 0; for (let y = 0; y < h; y++) if (!cls[y * w + x]) n++; return n / h > 0.42; };
+    const rowOk = y => { let n = 0; for (let x = 0; x < w; x++) if (!cls[y * w + x]) n++; return n / w > 0.42; };
+    fx0 = 0; while (fx0 < w && !colOk(fx0)) fx0++;
+    fx1 = w - 1; while (fx1 > fx0 && !colOk(fx1)) fx1--;
+    fy0 = 0; while (fy0 < h && !rowOk(fy0)) fy0++;
+    fy1 = h - 1; while (fy1 > fy0 && !rowOk(fy1)) fy1--;
+  }
+  const inRoom = (x, y) => x >= fx0 && x <= fx1 && y >= fy0 && y <= fy1;
+  // cor do piso: a mais comum na metade de baixo da sala (ignorando contornos escuros)
+  let floor = null;
+  if (mode === 'room') {
+    if (floorHex) floor = [1, 3, 5].map(k => parseInt(floorHex.slice(k, k + 2), 16));
+    else {
+      const bins = new Map();
+      for (let y = Math.round(fy0 + (fy1 - fy0) * 0.5); y <= fy1; y++) for (let x = fx0; x <= fx1; x++) {
+        const i = y * w + x; if (cls[i]) continue;
+        const r = C[i * 3], g = C[i * 3 + 1], bl = C[i * 3 + 2];
+        if (r * 0.3 + g * 0.59 + bl * 0.11 < 55) continue;
+        const k = ((r >> 4) << 8) | ((g >> 4) << 4) | (bl >> 4);
+        const e = bins.get(k) || [0, 0, 0, 0]; e[0]++; e[1] += r; e[2] += g; e[3] += bl; bins.set(k, e);
+      }
+      const best = [...bins.values()].sort((a, c) => c[0] - a[0])[0];
+      floor = best ? [best[1] / best[0], best[2] / best[0], best[3] / best[0]].map(Math.round) : [110, 100, 96];
+    }
+  }
+  const seam = floor && floor.map(v => Math.round(v * 0.7));
+  const out = Buffer.alloc(N * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, o = i * 4;
+    if (!cls[i]) { out[o] = C[i * 3]; out[o + 1] = C[i * 3 + 1]; out[o + 2] = C[i * 3 + 2]; out[o + 3] = 255; continue; }
+    if (mode !== 'room' || !inRoom(x, y)) continue;
+    const c = cls[i] === 2 ? seam : floor;
+    out[o] = c[0]; out[o + 1] = c[1]; out[o + 2] = c[2]; out[o + 3] = 255;
+  }
+  const f = trimRGBA({ w, h, data: out });
+  f.noDespill = true;
+  return f;
+}
+
 // Limpa caixas de texto de exemplo dentro de molduras de UI/cartas preservando toda a borda pixel art
 function applyWipes(f, wipes) {
   if (!f || !wipes) return f;
@@ -311,6 +416,7 @@ for (const [num, entry] of Object.entries(SHEETS)) {
     for (const s of normSpecs(spec)) {
       if (s.tile) { const [a, c, d, e] = s.box; const k = s.inset ?? 4; out.push(cropRaw(img, [a + k, c + k, d - k, e - k])); continue; }
       if (s.crop) {
+        if (s.room) { const f = cropRoom(img, s.box, s.room, s.floor, s.keep); if (f) out.push(f); continue; }
         let f = cropKeyed(img, s.box, entry.noHue, { global: s.global, open: s.open, weapon: solidWep || !!s.strictCrop, keepAll: s.keepAll, noTrim: s.noTrim });
         if (f && s.panel) {
           f = stripPanel(f, img, s.box);
@@ -435,8 +541,15 @@ const extra = [];
 for (const fr of frames) {
   const [id, anim] = fr.key.split('/');
   let f = fr.f;
-  if (!fr.tile && !noHueIds.has(id) && !UI_ANIMS.test(anim) && ['dog', 'cat', 'boss', 'tiles', 'weapon'].includes(fr.kind)) despill(f);
-  if (!fr.tile && charFactor[id] && !UI_ANIMS.test(anim) && !anim.startsWith('fx_')) {
+  if (!fr.tile && !f.noDespill && !noHueIds.has(id) && !UI_ANIMS.test(anim) && ['dog', 'cat', 'boss', 'tiles', 'weapon'].includes(fr.kind)) despill(f);
+  if (!fr.tile && id === 'hub') {
+    // prédios do lobby aparecem ~2x maiores que a arte original: amplia com filtro bom + realce forte
+    // (bordas definidas) para o jogo desenhá-los perto de 1:1 em vez de esticar pixels borrados
+    const { data } = await sharp(f.data, { raw: { width: f.w, height: f.h, channels: 4 } })
+      .resize(f.w * 2, f.h * 2, { kernel: 'lanczos3' }).sharpen({ sigma: 1.0, m1: 1.0, m2: 3 }).raw().toBuffer({ resolveWithObject: true });
+    for (let i = 3; i < data.length; i += 4) data[i] = data[i] < 128 ? 0 : 255;
+    f = { w: f.w * 2, h: f.h * 2, data };
+  } else if (!fr.tile && charFactor[id] && !UI_ANIMS.test(anim) && !anim.startsWith('fx_')) {
     f = await crispScale(f, charFactor[id], true);
   } else if (!fr.tile && fr.kind === 'weapon' && !NO_SCALE_WEAPON_ANIMS.has(anim)) {
     // a versão em resolução cheia continua para a interface; o jogo usa a "g_" no tamanho da mão do cachorro

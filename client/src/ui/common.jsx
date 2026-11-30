@@ -146,17 +146,6 @@ export function PetPreview({
         const fw = f.w * sc, fh = f.h * sc;
         const dir = flip ? -1 : 1;
 
-        if (collar) {
-          const cx = wx + dir * fw * 0.21, cy = wy - fh * 0.5 - bob;
-          ctx.save();
-          ctx.translate(cx, cy);
-          ctx.rotate(dir * 0.32);
-          ctx.fillStyle = '#120a18'; ctx.fillRect(-2.6, -1.5, 5.2, 3);
-          ctx.fillStyle = collar; ctx.fillRect(-2.1, -1, 4.2, 2);
-          ctx.fillStyle = '#120a18'; ctx.fillRect(-1.1, 1.1, 2.2, 2.1);
-          ctx.fillStyle = '#ffd040'; ctx.fillRect(-0.7, 1.4, 1.4, 1.4);
-          ctx.restore();
-        }
         if (hat && hat !== 'none') {
           const hatImg = getHat(hat);
           if (hatImg) {

@@ -7,7 +7,7 @@ import {
 } from '../state/profile.js';
 import { DOGS, DOG_MAP, DOG_CHALLENGES } from '../../../shared/data/dogs.js';
 import { WEAPONS, WEAPON_MAP, weaponUpgradeCost, WEAPON_MAX_LEVEL, weaponStats } from '../../../shared/data/weapons.js';
-import { PERMS, permCost, HATS, HAT_MAP, COLLARS, CHESTS, ACHIEVEMENTS, EVENTS } from '../../../shared/data/meta.js';
+import { PERMS, permCost, HATS, HAT_MAP, CHESTS, ACHIEVEMENTS, EVENTS } from '../../../shared/data/meta.js';
 import { MAPS } from '../../../shared/data/maps.js';
 import { CATS, BOSSES } from '../../../shared/data/cats.js';
 import { RARITIES, RARITY_ORDER } from '../../../shared/data/rarity.js';
@@ -683,8 +683,6 @@ function Salon() {
               );
             })}
           </div>
-          <h3>Cor da coleira (grátis)</h3>
-          <div className="colors">{COLLARS.map(c => <button key={c} className={`color ${p.collar === c ? 'sel' : ''}`} style={{ background: c }} onClick={() => { update(q => { q.collar = c; }); pushLoadout(); sfx('click'); }} />)}</div>
           <div className="note">Toque em qualquer item para ver como fica no seu pet antes de confirmar a compra. Os cosméticos aparecem para os seus amigos no co-op!</div>
         </div>
       </div>

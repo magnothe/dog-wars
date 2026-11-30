@@ -409,7 +409,7 @@ export class Renderer {
     if (!f) {
       // fallback procedural para raças extras (ex.: Caramelo, Corgi, Pug, Beagle)
       const expr = p.dead || p.down ? 'hurt' : moving || recentShot ? 'angry' : 'happy';
-      const proc = getDog(id, p.skin || 0, moving ? Math.abs(fi) % 4 : 0, expr, p.collar || '#e03030');
+      const proc = getDog(id, p.skin || 0, moving ? Math.abs(fi) % 4 : 0, expr, null);
       if (!proc || !proc.c) return;
       f = { img: proc.c, sx: 0, sy: 0, w: proc.c.width, h: proc.c.height };
       sc = ws / f.h;
@@ -575,23 +575,6 @@ export class Renderer {
         ctx.globalCompositeOperation = 'source-over';
         ctx.globalAlpha = alpha;
       }
-    }
-
-    // Coleira com medalhinha (acompanha inclinação do pescoço!)
-    if (p.collar && !p.down && !p.dead && !isProc) {
-      ctx.save();
-      // pescoço: abaixo e um pouco atrás do topo da cabeça
-      ctx.translate(headL.x - fw * 0.08, headL.y + fh * 0.45);
-      ctx.rotate(0.32);
-      ctx.fillStyle = '#120a18';
-      ctx.fillRect(-2.6, -1.5, 5.2, 3);
-      ctx.fillStyle = p.collar;
-      ctx.fillRect(-2.1, -1, 4.2, 2);
-      ctx.fillStyle = '#120a18';
-      ctx.fillRect(-1.1, 1.1, 2.2, 2.1);
-      ctx.fillStyle = '#ffd040';
-      ctx.fillRect(-0.7, 1.4, 1.4, 1.4);
-      ctx.restore();
     }
 
     // Chapéu (acompanha inclinação da cabeça!)

@@ -9,6 +9,8 @@
 const R = ['comum', 'incomum', 'rara', 'epica', 'lendaria', 'mitica'];
 const one = box => ({ box, one: true });
 const crop = box => ({ box, crop: true });
+// salas do lobby: piso magenta vira piso sólido ('room') ou fundo transparente sem grade ('cut')
+const room = (box, mode = 'room', floor, keep) => ({ box, crop: true, room: mode, floor, keep });
 const rar = boxes => Object.fromEntries(boxes.map((b, i) => [R[i], Array.isArray(b) ? one(b) : b]));
 
 export const SHEETS = {
@@ -234,10 +236,10 @@ export const SHEETS = {
     crest: crop([876, 393, 960, 510]), throne: crop([1102, 393, 1362, 760]) } },
   62: { id: 'hub', kind: 'tiles', anims: {
     plaza: { box: [16, 36, 146, 166], tile: true }, plaza2: { box: [160, 36, 296, 166], tile: true }, plaza_moss: { box: [322, 34, 456, 168], tile: true },
-    circle: crop([322, 328, 413, 410]), circle2: crop([482, 307, 618, 410]),
-    shop: crop([670, 58, 890, 262]), arsenal: crop([920, 58, 1122, 262]), kennel: crop([1148, 58, 1352, 262]),
-    upgrades: crop([666, 308, 888, 502]), quests: crop([920, 308, 1116, 502]), stats: crop([1148, 308, 1350, 502]),
-    portal: crop([650, 540, 870, 732]), events: crop([903, 540, 1112, 732]), salon: crop([1148, 540, 1352, 732]) } },
+    circle: room([322, 328, 413, 410], 'cut'), circle2: crop([482, 307, 618, 410]),
+    shop: room([670, 58, 890, 262], 'cut'), arsenal: room([920, 58, 1122, 262]), kennel: room([1148, 58, 1352, 262]),
+    upgrades: room([666, 308, 888, 502]), quests: room([920, 308, 1116, 502], 'cut'), stats: room([1148, 308, 1350, 502]),
+    portal: room([686, 540, 836, 732], 'cut'), events: room([903, 540, 1112, 732]), salon: room([1148, 540, 1352, 732]) } },
   63: { id: 'park', kind: 'tiles', anims: {
     grass: { box: [215, 115, 260, 160], tile: true }, grass_flowers: { box: [265, 65, 310, 110], tile: true }, grass_clover: { box: [365, 115, 410, 160], tile: true },
     dirt: { box: [530, 115, 585, 160], tile: true },

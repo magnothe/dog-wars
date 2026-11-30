@@ -145,10 +145,12 @@ function buildDog(L, frame, expr, collar) {
     if (expr === 'angry') { pb.set(ex - 1, ey - 2, eyeC, 5); pb.set(ex, ey - 1, eyeC, 5); pb.set(ex + 1, ey - 1, eyeC, 5); }
     if (L.pattern === 'tan') { pb.set(ex, ey - 2, belly, 5); }
   }
-  // coleira
+  // coleira (removida: só desenha se pedirem uma cor explícita)
+  if (collar) {
   const colX = Math.round(cx + rx - 3), colTop = Math.round(cy - ry - 1), colBot = Math.round(cy - ry * 0.2);
   for (let y = colTop; y <= colBot; y++) { if (pb.has(colX, y)) pb.set(colX, y, collar, 6); if (pb.has(colX + 1, y)) pb.set(colX + 1, y, shade(collar, -0.2), 6); }
   pb.set(colX + 1, colBot + 1, '#ffd040', 6);
+  }
   if (L.extra === 'barrel') { pb.rect(Math.round(cx + rx - 4), Math.round(cy - 1), 5, 4, '#a0642a', 7); pb.rect(Math.round(cx + rx - 4), Math.round(cy), 5, 1, '#5a3a1a', 7); }
 
   pb.lighting(0.16, -0.22, [1, 2, 3, 4, 7]);
