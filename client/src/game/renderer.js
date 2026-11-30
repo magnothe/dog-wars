@@ -513,9 +513,13 @@ export class Renderer {
       if (Math.random() < 0.55) this.part({ x: p.x, y: p.y, vx: -vx * 0.12, vy: -8, life: 0.38, color: '#e6d6b8', size: 2.4, shape: 'c' });
     }
 
-    // Arma segurada pela patinha da frente (empunhadura presa na pata, tamanho proporcional ao cachorro).
-    // Mirando para cima ela fica atrás do corpo, para não tampar o pet.
-    let gunBehind = false, drawGun = () => {};
+    // Pontos de referência lidos do próprio sprite (topo da cabeça e dorso), em coordenadas locais do corpo.
+    const pivotY0 = fh * 0.45;
+    const anc = this.dogAnchors(f, `${id}:${anim}:${fi}:${p.skin || 0}:${isProc ? 'p' : 'a'}`);
+    const toLocal = (px, py) => ({ x: -fw / 2 + (px / f.w) * fw, y: -fh + pivotY0 + (py / f.h) * fh });
+    const headL = toLocal(anc.headX, anc.headY), backL = toLocal(anc.backX, anc.backY);
+    // Arma montada em cima do cachorro (no dorso), desenhada por cima do corpo: nunca tampa os olhos.
+    let drawGun = () => {};
     if (!p.down && !p.dead && p.dashT <= 0 && p.vortexT <= 0) {
       const wf = weaponFrame(p.weaponId, p.wl || p.weaponLevel || 1, (p.ev || p.evolved || []).includes(p.weaponId));
       if (wf) {
@@ -525,38 +529,28 @@ export class Renderer {
         if (st.gunAim === undefined || p.firing || recentShot) st.gunAim = wantGunAim;
         else { const da = ((wantGunAim - st.gunAim + Math.PI * 3) % TAU) - Math.PI; st.gunAim += da * (1 - Math.exp(-dt * 20)); }
         const drawAim = st.gunAim + (p.dodgeT > 0 ? dodgeRoll * targetDir : 0);
-        gunBehind = Math.sin(drawAim) < -0.45;
         // comprimento: ~60% do original, nunca maior que 75% do corpo do cachorro
         const baseS = weaponScale(p.weaponId, wf);
         const len = Math.min(wf.w * baseS * 0.62, fw * 0.75);
         const gs = len / wf.w;
         const gw = wf.w * gs, gh = wf.h * gs;
         const kick = recentShot ? 1.1 : 0;
-        // patinha da frente: na frente e embaixo do peito
-        const px0 = x + targetDir * fw * 0.2, py0 = y - bob - fh * 0.3;
+        // dorso do cachorro, um pouco acima da silhueta
+        const px0 = x + targetDir * backL.x, py0 = y - bob - pivotY0 + backL.y - 1.6;
         const hx = Math.round(px0 * this.zoom) / this.zoom, hy = Math.round(py0 * this.zoom) / this.zoom;
-        const paw = this.pawColor(id);
         drawGun = () => {
           ctx.save();
           ctx.globalAlpha = 1;
           ctx.translate(hx, hy);
           ctx.rotate(drawAim);
           if (Math.cos(drawAim) < 0) ctx.scale(1, -1);
-          // empunhadura (~28% do comprimento, parte de baixo) fica exatamente na pata
-          ctx.drawImage(wf.img, wf.sx, wf.sy, wf.w, wf.h, -gw * 0.28 - kick, -gh * 0.6, gw, gh);
-          if (p.weaponId === 'dual_pistols') ctx.drawImage(wf.img, wf.sx, wf.sy, wf.w, wf.h, -gw * 0.28 - kick - 1, -gh * 0.6 + 2.5, gw, gh);
-          // patinha segurando
-          ctx.fillStyle = '#120a18';
-          ctx.beginPath(); ctx.ellipse(-kick, 0.2, 2.1, 1.75, 0, 0, TAU); ctx.fill();
-          ctx.fillStyle = paw;
-          ctx.beginPath(); ctx.ellipse(-kick, 0.2, 1.55, 1.25, 0, 0, TAU); ctx.fill();
-          ctx.fillStyle = 'rgba(255,255,255,0.35)';
-          ctx.fillRect(-kick - 0.9, -0.6, 0.8, 0.5);
+          // empunhadura (~30% do comprimento) presa no ponto do dorso
+          ctx.drawImage(wf.img, wf.sx, wf.sy, wf.w, wf.h, -gw * 0.3 - kick, -gh * 0.6, gw, gh);
+          if (p.weaponId === 'dual_pistols') ctx.drawImage(wf.img, wf.sx, wf.sy, wf.w, wf.h, -gw * 0.3 - kick - 1, -gh * 0.6 + 2.5, gw, gh);
           ctx.restore();
         };
       }
     }
-    if (gunBehind) drawGun();
 
     // Desenho unificado (corpo + flash + coleira + chapéu giram juntos com W/S/A/D e cambalhota!)
     const pivotY = fh * 0.45;
@@ -586,7 +580,8 @@ export class Renderer {
     // Coleira com medalhinha (acompanha inclinação do pescoço!)
     if (p.collar && !p.down && !p.dead && !isProc) {
       ctx.save();
-      ctx.translate(fw * 0.21, -fh * 0.05);
+      // pescoço: abaixo e um pouco atrás do topo da cabeça
+      ctx.translate(headL.x - fw * 0.08, headL.y + fh * 0.45);
       ctx.rotate(0.32);
       ctx.fillStyle = '#120a18';
       ctx.fillRect(-2.6, -1.5, 5.2, 3);
@@ -603,17 +598,19 @@ export class Renderer {
     if (p.hat && p.hat !== 'none' && !p.down && !p.dead) {
       const hat = getHat(p.hat);
       if (hat) {
+        // apoiado no topo da cabeça (ponto mais alto da frente do sprite), proporcional ao cachorro
+        const hw = Math.max(6, Math.min(9, fw * 0.3)), hh = hw * (hat.height / hat.width);
         ctx.save();
-        ctx.translate(fw * 0.3, -fh * 0.5);
+        ctx.translate(headL.x, headL.y + hh * 0.18);
         ctx.imageSmoothingEnabled = false;
-        ctx.drawImage(hat, -5, -5, 10, 7);
+        ctx.drawImage(hat, -hw / 2, -hh, hw, hh);
         ctx.imageSmoothingEnabled = true;
         ctx.restore();
       }
     }
     ctx.restore();
     ctx.globalAlpha = 1;
-    if (!gunBehind) drawGun();
+    drawGun();
     // efeitos de habilidade sobre o cachorro
     if (p.shieldT > 0 || p.shield) {
       const sf = frame('saint_bernard', 'fx_shield', 0);
@@ -723,6 +720,32 @@ export class Renderer {
       ctx.fillStyle = '#120a18'; ctx.fillRect(x - w / 2 - 0.5, top - 3, w + 1, 2.5);
       ctx.fillStyle = e.elite ? '#ffd040' : pct > 0.5 ? '#ff5a5a' : '#ff8a30'; ctx.fillRect(x - w / 2, top - 2.5, w * pct, 1.5);
     }
+  }
+
+  // Topo da cabeça e dorso de um quadro de cachorro (sprites olham para a direita), cache por quadro.
+  dogAnchors(f, key) {
+    if (!this._anchors) this._anchors = new Map();
+    let a = this._anchors.get(key);
+    if (a) return a;
+    a = { headX: f.w * 0.78, headY: f.h * 0.12, backX: f.w * 0.42, backY: f.h * 0.35 };
+    try {
+      const c = makeCanvas(f.w, f.h), cx = c.getContext('2d');
+      cx.drawImage(f.img || f, f.sx || 0, f.sy || 0, f.w, f.h, 0, 0, f.w, f.h);
+      const d = cx.getImageData(0, 0, f.w, f.h).data;
+      const top = new Array(f.w).fill(f.h);
+      for (let x = 0; x < f.w; x++) for (let y = 0; y < f.h; y++) if (d[(y * f.w + x) * 4 + 3] > 100) { top[x] = y; break; }
+      // cabeça: coluna mais alta na metade da frente
+      let best = f.h, sumX = 0, n = 0;
+      for (let x = Math.floor(f.w * 0.5); x < f.w; x++) if (top[x] < best) best = top[x];
+      for (let x = Math.floor(f.w * 0.5); x < f.w; x++) if (top[x] <= best + 1) { sumX += x; n++; }
+      if (n && best < f.h) { a.headX = sumX / n; a.headY = best; }
+      // dorso: mediana do topo no meio do corpo
+      const mid = [];
+      for (let x = Math.floor(f.w * 0.25); x < Math.floor(f.w * 0.55); x++) if (top[x] < f.h) mid.push(top[x]);
+      if (mid.length) { mid.sort((p, q) => p - q); a.backY = mid[Math.floor(mid.length / 2)]; a.backX = f.w * 0.4; }
+    } catch { /* usa padrão */ }
+    this._anchors.set(key, a);
+    return a;
   }
 
   // Cor do pelo de cada raça: mediana dos pixels médios (sem contorno escuro nem brilho) do sprite de corrida.
