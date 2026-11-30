@@ -1,0 +1,6 @@
+node_modules/
+client/dist/
+data/
+assets_src/debug/
+assets_src/atlas-report.txt
+.vercel/

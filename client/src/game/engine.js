@@ -1,0 +1,539 @@
+// Loop principal e cenas: lobby (hub), partida solo e partida online.
+import { Renderer } from './renderer.js';
+import { Input } from './input.js';
+import { MapView, buildHubMap, HUB_BUILDINGS, drawLaunchPad } from './mapRender.js';
+import { drawText } from './pixel.js';
+import { initAudio, playMusic, sfx, setVolumes } from './audio.js';
+import { World } from '../../../shared/sim/world.js';
+import { generateMap, pointBlocked } from '../../../shared/sim/mapgen.js';
+import { newPlayer, computeStats, movePlayer, tickPlayerTimers, tryDodge } from '../../../shared/sim/player.js';
+import { freshMods } from '../../../shared/data/upgrades.js';
+import { MAP_MAP } from '../../../shared/data/maps.js';
+import { DOG_MAP } from '../../../shared/data/dogs.js';
+import { WEAPON_MAP } from '../../../shared/data/weapons.js';
+import { BOSS_MAP } from '../../../shared/data/cats.js';
+import { EVENTS } from '../../../shared/data/meta.js';
+import { readEnemies, readProjectiles, readPickups, readZones, readAllies, PHASES } from '../../../shared/sim/snapshot.js';
+import { ui, toast, banner } from '../state/store.js';
+import { profile, loadout, applyRun, setSetting } from '../state/profile.js';
+import { netState, on, send, netMode } from './net.js';
+
+const STEP = 1 / 60;
+
+export class Engine {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.renderer = new Renderer(canvas);
+    this.input = new Input(canvas);
+    this.scene = null;
+    this.time = 0;
+    this.last = performance.now();
+    this.hudT = 0;
+    this.input.onKey = (k) => this.onKey(k);
+    addEventListener('resize', () => this.renderer.resize());
+    this.applySettings();
+    profile.subscribe(() => this.applySettings());
+    on('start', msg => this.startOnline(msg));
+    on('snap', msg => { if (this.scene && this.scene.kind === 'online') this.scene.onSnap(msg); });
+    on('over', msg => { if (this.scene && this.scene.kind === 'online') this.scene.onOver(msg); });
+    on('hub', msg => { if (this.scene && this.scene.kind === 'hub') this.scene.onHub(msg); });
+    requestAnimationFrame(t => this.loop(t));
+  }
+
+  applySettings() {
+    const s = profile.get().settings;
+    setVolumes({ master: s.master, music: s.music, sfx: s.sfx });
+    this.renderer.settings.shake = s.shake;
+    this.renderer.settings.lights = s.lights;
+  }
+
+  onKey(k) {
+    initAudio();
+    if (k === 'Escape') {
+      const st = ui.get();
+      if (st.screen === 'game' && !st.over) ui.set({ paused: !st.paused });
+      else if (st.menu) ui.set({ menu: null });
+    }
+    if (k === 'KeyF' && ui.get().screen === 'game') {
+      const cur = profile.get().settings.fireMode || 'manual';
+      const next = FIRE_MODES[(FIRE_MODES.indexOf(cur) + 1) % FIRE_MODES.length];
+      setSetting('fireMode', next);
+      toast('Modo de tiro: ' + FIRE_LABEL[next], '#80d0ff', 1600);
+    }
+  }
+
+  loop(t) {
+    const dt = Math.min(0.1, (t - this.last) / 1000);
+    this.last = t;
+    this.time += dt;
+    try { if (this.scene) this.scene.frame(dt); } catch (e) { console.error(e); }
+    this.input.clearEdges();
+    requestAnimationFrame(tt => this.loop(tt));
+  }
+
+  startTitle() {
+    this.scene = new TitleScene(this);
+    ui.set({ screen: 'title', menu: null, over: null, cards: null, paused: false, hud: null, mode: null, prompt: null });
+    playMusic('lobby');
+  }
+
+  startHub() {
+    this.scene = new HubScene(this);
+    ui.set({ screen: 'hub', over: null, cards: null, paused: false, hud: null, mode: null });
+    playMusic('lobby');
+  }
+
+  startSolo(mapId, eventId = null) {
+    initAudio();
+    this.scene = new LocalGame(this, mapId, eventId);
+    ui.set({ screen: 'game', menu: null, prompt: null, over: null, cards: null, paused: false, mode: 'solo' });
+    playMusic('battle');
+  }
+
+  startOnline(msg) {
+    initAudio();
+    this.scene = new OnlineGame(this, msg);
+    ui.set({ screen: 'game', menu: null, prompt: null, over: null, cards: null, paused: false, mode: 'online' });
+    playMusic('battle');
+    if (msg.rejoin) toast('Reconectado à partida!', '#60ff90');
+  }
+
+  chooseCard(i) {
+    sfx('click');
+    if (this.scene && this.scene.chooseCard) this.scene.chooseCard(i);
+  }
+
+  quitGame() {
+    if (this.scene && this.scene.kind === 'online') { /* continua na sala; volta ao lobby */ }
+    this.startHub();
+  }
+
+  // eventos de jogo comuns às duas modalidades
+  gameEvent(e, meId) {
+    switch (e.type) {
+      case 'wave': banner(`ONDA ${e.n}`, e.boss ? 'UM CHEFE SE APROXIMA!' : 'Os gatos estão chegando!', e.boss ? '#ff5050' : '#ffd040'); sfx('wave'); break;
+      case 'wave_clear': banner('ONDA CONCLUÍDA!', `+${e.bonus} ossinhos de bônus`, '#60ff90'); sfx('clear'); playMusic('battle'); break;
+      case 'boss': banner(e.name, e.title, '#ff4040', 3000); sfx('boss'); if (!e.mini) playMusic('boss'); break;
+      case 'boss_dead': banner('CHEFE DERROTADO!', e.name, '#ffd040', 2600); playMusic('battle'); break;
+      case 'phase': banner(`FASE ${e.n}`, e.name + ' ficou furiosa!', '#ff60c0'); break;
+      case 'cards': if (e.pid === meId) ui.set({ cards: e.cards }); break;
+      case 'picked': if (e.pid === meId) ui.set({ cards: null }); break;
+      case 'levelup': if (e.pid === meId) toast(`NÍVEL ${e.lv}! +1 carta de melhoria no fim da onda`, '#80ffb0'); break;
+      case 'down': toast(e.pid === meId ? 'Você caiu! Peça ajuda ao seu amigo!' : `${e.name} caiu! Fique perto para reviver!`, '#ff6060'); break;
+      case 'revived': toast(`${e.name} voltou para a briga!`, '#60ff90'); break;
+      case 'storm': toast(e.on ? 'TEMPESTADE DE AREIA!' : 'A tempestade passou.', '#e8c070'); break;
+      case 'msg': if (!e.pid) toast(e.text, e.color || '#ffd040'); break;
+      default: break;
+    }
+  }
+}
+
+// ======================================================================= TELA INICIAL (cena animada)
+const TITLE_DOGS = ['dachshund', 'golden', 'husky', 'bulldog', 'chihuahua', 'poodle', 'border_collie', 'german_shepherd', 'rottweiler', 'saint_bernard'];
+const TITLE_GUNS = ['sausage_launcher', 'banana_gun', 'rocket_launcher', 'shotgun', 'ball_gun', 'bubble_gun', 'ak47', 'minigun', 'revolver', 'cheese_cannon'];
+const TITLE_CATS = ['laranja', 'siames', 'maine_coon', 'persa', 'bengal', 'preto', 'malhado', 'british', 'branco', 'azul_russo', 'ragdoll', 'sphynx'];
+class TitleScene {
+  constructor(engine) {
+    this.kind = 'title';
+    this.engine = engine;
+    this.map = generateMap('park', 11);
+    this.mapView = new MapView(this.map, 'park');
+    this.t = 0;
+    this.shots = [];
+    this.shotId = 1;
+    this.cam = { x: 380, y: 300 };
+    engine.renderer.corpses = []; engine.renderer.fx = []; engine.renderer.particles = [];
+    engine.renderer.follow(this.cam, this.map, 0, true);
+  }
+  frame(dt) {
+    const { engine } = this;
+    const r = engine.renderer;
+    this.t += dt;
+    const t = this.t;
+    const vw = r.vw / r.zoom, vh = r.vh / r.zoom;
+    this.cam.x = 420 + Math.sin(t * 0.04) * 120; this.cam.y = 360 + Math.sin(t * 0.03) * 40;
+    r.follow(this.cam, this.map, dt);
+    const L = vw + 420, x0 = r.cam.x - 200;
+    const laneY = r.cam.y + vh * 0.62;
+    const speed = 46;
+    const players = TITLE_DOGS.map((d, i) => {
+      const x = x0 + ((t * speed + i * 34) % L);
+      const y = laneY + (i % 2 ? 12 : -4) + Math.sin(t * 3 + i) * 2;
+      return { id: 'td' + i, dogId: d, name: '', x, y, facing: 1, moving: true, aim: Math.PI + Math.sin(t * 2 + i) * 0.25, weaponId: TITLE_GUNS[i], wl: 1 + (i % 5), buffs: {}, hat: i === 0 ? 'crown' : 'none', hp: 1, maxHp: 1, vx: speed, vy: 0 };
+    });
+    const enemies = TITLE_CATS.map((c, i) => {
+      const lead = x0 + ((t * speed - 70 - i * 26) % L + L) % L;
+      return { id: 900 + i, type: c, x: lead, y: laneY + ((i * 7) % 3 - 1) * 10, facing: 1, state: 'move', hp: 100, maxHp: 100, r: 7, flashT: 0 };
+    });
+    // tiros de mentira para trás, nos gatos
+    if (Math.random() < dt * 9) {
+      const p = players[Math.floor(Math.random() * players.length)];
+      this.shots.push({ id: this.shotId++, kind: ['sausage', 'banana', 'bullet', 'tennis', 'pellet', 'hotdog'][Math.floor(Math.random() * 6)], owner: 'p', x: p.x - 8, y: p.y, vx: -220, vy: (Math.random() - 0.5) * 40, life: 1, maxLife: 1, r: 3 });
+    }
+    for (const s of this.shots) {
+      s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
+      const hit = enemies.find(e => Math.abs(e.x - s.x) < 9 && Math.abs(e.y - s.y) < 12);
+      if (hit && s.life > 0) { s.life = 0; hit.flashT = 0.1; r.onEvent({ type: 'hit', x: hit.x, y: hit.y - 10, v: 5 + Math.floor(Math.random() * 40), c: Math.random() < 0.15 ? 1 : 0 }, { players }, null); }
+    }
+    this.shots = this.shots.filter(s => s.life > 0);
+    if (Math.random() < dt * 0.25) { const e = enemies[Math.floor(Math.random() * enemies.length)]; r.onEvent({ type: 'meow', x: e.x, y: e.y, k: 'angry' }, { players }, null); }
+    r.mouse = { ...engine.input.mouse };
+    r.draw({ players, enemies, projectiles: this.shots, pickups: [], zones: [], allies: [] }, this.mapView, { dt, time: engine.time, me: null, meId: null, showNames: false, crosshair: false, ambient: 0 });
+  }
+}
+
+// ======================================================================= LOBBY
+class HubScene {
+  constructor(engine) {
+    this.kind = 'hub';
+    this.engine = engine;
+    this.map = buildHubMap();
+    this.mapView = new MapView(this.map, 'hub');
+    const lo = loadout();
+    this.me = newPlayer('me', lo);
+    this.me.mods = freshMods();
+    computeStats(this.me);
+    this.me.speed = 95;
+    this.me.x = this.map.playerSpawn.x; this.me.y = this.map.playerSpawn.y;
+    this.others = new Map();
+    this.sendT = 0;
+    engine.renderer.follow(this.me, this.map, 0, true);
+    this.unsub = profile.subscribe(() => this.refreshLook());
+  }
+
+  refreshLook() {
+    const lo = loadout();
+    Object.assign(this.me, { dogId: lo.dogId, skin: lo.skin, hat: lo.hat, collar: lo.collar, weaponId: lo.weaponId, wl: lo.weaponLevel });
+  }
+
+  onHub(msg) {
+    const o = this.others.get(msg.id) || { x: msg.x, y: msg.y };
+    o.tx = msg.x; o.ty = msg.y; o.facing = msg.f; o.moving = msg.m;
+    this.others.set(msg.id, o);
+  }
+
+  frame(dt) {
+    const { engine, me, map } = this;
+    const inp = engine.input;
+    const st = ui.get();
+    const busy = !!st.menu || st.screen !== 'hub';
+    const mv = busy ? { mx: 0, my: 0 } : inp.move();
+    const mw = engine.renderer.screenToWorld(inp.mouse.x, inp.mouse.y);
+    me.aim = Math.atan2(mw.y - (me.y - 6), mw.x - me.x);
+    if (Math.abs(mv.mx) > 0.1) me.aim = mv.mx < 0 ? Math.PI : 0;
+    tickPlayerTimers(me, dt);
+    if (!busy && inp.pressed('ShiftLeft')) tryDodge(me, mv);
+    movePlayer(me, mv, dt, map, null);
+    if (me.moving) me.facing = mv.mx < -0.1 ? -1 : mv.mx > 0.1 ? 1 : me.facing;
+    // interação com estabelecimentos
+    let near = null;
+    for (const b of HUB_BUILDINGS) if (b.door && Math.hypot(me.x - b.door.x, me.y - b.door.y) < 34) near = b;
+    const pad = map.launchPad;
+    const onPad = Math.hypot(me.x - pad.x, (me.y - pad.y) * 1.4) < pad.r + 6;
+    const prompt = near ? { id: near.id, name: near.name } : onPad ? { id: 'play', name: 'JOGAR (SOLO)' } : null;
+    if ((prompt && prompt.id) !== (st.prompt && st.prompt.id)) ui.set({ prompt });
+    if (!busy && prompt && inp.pressed('KeyE')) { ui.set({ menu: prompt.id }); sfx('click'); }
+    // outros jogadores da sala
+    const room = netState.get().room;
+    const myNet = netState.get().id;
+    const view = { players: [me], zones: [], pickups: [], enemies: [], projectiles: [], allies: [] };
+    if (room) {
+      for (const p of room.players) {
+        if (p.id === myNet) continue;
+        let o = this.others.get(p.id);
+        if (!o) { o = { x: p.hub?.x || map.playerSpawn.x + 20, y: p.hub?.y || map.playerSpawn.y, tx: p.hub?.x, ty: p.hub?.y, facing: 1 }; this.others.set(p.id, o); }
+        if (o.tx !== undefined && o.tx) { o.x += (o.tx - o.x) * Math.min(1, dt * 10); o.y += (o.ty - o.y) * Math.min(1, dt * 10); }
+        const lo = p.loadout;
+        view.players.push({ id: p.id, name: p.name, x: o.x, y: o.y, dogId: lo.dogId, skin: lo.skin, hat: lo.hat, weaponId: lo.weaponId, wl: lo.weaponLevel,
+          facing: o.facing || 1, moving: !!o.moving, aim: (o.facing || 1) < 0 ? Math.PI : 0, connected: p.connected ? 1 : 0, buffs: {} });
+      }
+      this.sendT -= dt;
+      if (this.sendT <= 0) { this.sendT = 0.1; send({ t: 'hub', x: Math.round(me.x), y: Math.round(me.y), f: me.facing, m: me.moving ? 1 : 0 }); }
+    }
+    engine.renderer.mouse = { ...inp.mouse };
+    engine.renderer.follow(me, map, dt, false);
+    const time = engine.time;
+    engine.renderer.draw(view, this.mapView, {
+      dt, time, me, meId: 'me', showNames: true, crosshair: false,
+      extraFloor: (ctx, t) => drawLaunchPad(ctx, pad, t),
+      overlayWorld: (ctx) => {
+        for (const b of HUB_BUILDINGS) {
+          const hl = near === b;
+          ctx.save(); ctx.translate(b.x + b.w / 2, b.y - 2); ctx.scale(0.9, 0.9);
+          drawText(ctx, b.name, 0, 0, hl ? '#ffd040' : '#ffffff', 1, '#120a18', 'center');
+          ctx.restore();
+          if (hl) { ctx.save(); ctx.translate(b.door.x, b.door.y - 4 + Math.sin(time * 6) * 1.5); ctx.scale(0.8, 0.8); drawText(ctx, '[E] ENTRAR', 0, 0, '#ffd040', 1, '#120a18', 'center'); ctx.restore(); }
+        }
+        ctx.save(); ctx.translate(pad.x, pad.y - 30); ctx.scale(0.8, 0.8);
+        drawText(ctx, onPad ? '[E] JOGAR!' : 'ARENA', 0, 0, onPad ? '#ffd040' : '#ffe0a0', 1, '#120a18', 'center');
+        ctx.restore();
+      },
+      ambient: 0,
+    });
+  }
+}
+
+// ======================================================================= HUD comum
+function buildHud(view, me, extra) {
+  const dog = DOG_MAP[me.dogId];
+  const boss = view.bossInfo;
+  return {
+    hp: Math.max(0, Math.round(me.hp)), maxHp: me.maxHp, xp: me.xp, xpNext: me.xpNext, level: me.level,
+    weaponId: me.weaponId, wl: me.wl || me.weaponLevel || 1, evolved: (me.ev || me.evolved || []).includes(me.weaponId),
+    abilityCd: me.abilityCd, abilityMax: me.abilityMax || dog.ability.cd, abilityName: dog.ability.name, dogId: me.dogId,
+    dodgeCd: me.dodgeCd, dodgeMax: 1.1 * (me.dodgeCdMul || 1),
+    wave: view.wave, phase: view.phase, countdown: view.countdown, remaining: view.remaining, killed: view.totalKilled,
+    myKills: me.kills, bones: Math.round(me.bones), score: Math.round(view.score), time: view.time, pend: me.pendingPicks ?? me.pend ?? 0,
+    down: !!me.down, dead: !!me.dead, downT: me.downT, buffs: me.buffs || {},
+    boss: boss ? { name: BOSS_MAP[boss.type]?.name || '', title: BOSS_MAP[boss.type]?.title || '', hp: boss.hp, maxHp: boss.maxHp, phase: boss.phase, armor: boss.armor, type: boss.type } : null,
+    players: view.players.map(p => ({ id: p.id, name: p.name, dogId: p.dogId, hp: Math.round(p.hp), maxHp: p.maxHp, down: !!p.down, dead: !!p.dead, connected: p.connected !== 0 && p.connected !== false, me: p === me })),
+    crate: extra.crate, storm: !!view.storm, ping: extra.ping, online: extra.online, mapName: extra.mapName, eventName: extra.eventName,
+    fireMode: profile.get().settings.fireMode || 'manual',
+  };
+}
+
+function nearestCrate(pickups, p) {
+  let best = null, bd = 26;
+  for (const k of pickups) if (k.kind === 'crate') { const d = Math.hypot(k.x - p.x, k.y - p.y); if (d < bd) { bd = d; best = k; } }
+  return best ? { wid: best.wid, name: WEAPON_MAP[best.wid]?.name, rarity: WEAPON_MAP[best.wid]?.rarity } : null;
+}
+
+export const FIRE_MODES = ['manual', 'smart', 'always'];
+export const FIRE_LABEL = { manual: 'MANUAL', smart: 'AUTOMÁTICO (só com gato no alcance)', always: 'SEMPRE ATIRANDO' };
+
+function losClear(map, x0, y0, x1, y1) {
+  const d = Math.hypot(x1 - x0, y1 - y0), n = Math.ceil(d / 10);
+  for (let i = 1; i < n; i++) if (pointBlocked(map, x0 + (x1 - x0) * i / n, y0 + (y1 - y0) * i / n)) return false;
+  return true;
+}
+
+// Mira e disparo conforme o modo escolhido.
+// smart: procura o gato visível mais próximo dentro do alcance da arma; atira e mira sozinho nele.
+function fireControl(engine, me, enemies, map, blocked) {
+  const s = profile.get().settings;
+  const mode = s.fireMode || 'manual';
+  const mouseDown = engine.input.mouse.down;
+  const mw = engine.renderer.screenToWorld(engine.input.mouse.x, engine.input.mouse.y);
+  const mouseAim = Math.atan2(mw.y - (me.y - 6), mw.x - me.x);
+  if (blocked) return { aim: mouseAim, look: mw, firing: false };
+  let target = null;
+  if (mode === 'smart' || s.autoAim) {
+    const w = WEAPON_MAP[me.weaponId];
+    const range = (w ? w.range : 220) * (me.rangeMul || 1) + 8;
+    let bd = range * range;
+    for (const e of enemies) {
+      if (e.invis || e.dead) continue;
+      const d = (e.x - me.x) ** 2 + (e.y - me.y) ** 2;
+      if (d < bd && losClear(map, me.x, me.y - 4, e.x, e.y - 4)) { bd = d; target = e; }
+    }
+  }
+  const targetAim = target ? Math.atan2(target.y - 4 - (me.y - 6), target.x - me.x) : null;
+  let aim = mouseAim, firing = false;
+  if (mode === 'manual') { firing = mouseDown; if (s.autoAim && targetAim !== null) aim = targetAim; }
+  else if (mode === 'always') { firing = true; if (s.autoAim && targetAim !== null) aim = targetAim; }
+  else { // smart: o mouse pressionado tem prioridade (mira manual)
+    if (mouseDown) { firing = true; }
+    else if (targetAim !== null) { firing = true; aim = targetAim; }
+  }
+  return { aim, look: mw, firing };
+}
+
+// ======================================================================= SOLO
+class LocalGame {
+  constructor(engine, mapId, eventId) {
+    this.kind = 'solo';
+    this.engine = engine;
+    this.world = new World({ mapId, seed: (Math.random() * 1e9) | 0, eventId });
+    this.me = this.world.addPlayer('me', loadout());
+    this.mapView = new MapView(this.world.map, this.world.mapDef.layout);
+    this.acc = 0;
+    this.ended = false;
+    engine.renderer.follow(this.me, this.world.map, 0, true);
+    engine.renderer.corpses = []; engine.renderer.fx = []; engine.renderer.particles = [];
+    this.event = eventId ? EVENTS.find(e => e.id === eventId) : null;
+  }
+
+  chooseCard(i) { this.world.action('me', 'card', i); }
+
+  frame(dt) {
+    const { engine, world, me } = this;
+    const st = ui.get();
+    const inp = engine.input;
+    const paused = st.paused || !!st.cards && false;
+    const blocked = st.paused || !!st.cards || !!st.over;
+    const mv = blocked ? { mx: 0, my: 0 } : inp.move();
+    const { aim, look, firing } = fireControl(engine, me, world.enemies, world.map, blocked);
+    if (!st.paused) {
+      world.setInput('me', { mx: mv.mx, my: mv.my, aim, firing });
+      if (!blocked) {
+        if (inp.pressed('Space')) world.action('me', 'ability');
+        if (inp.pressed('ShiftLeft') || inp.pressed('ShiftRight') || inp.pressed('Mouse2')) world.action('me', 'dodge');
+        if (inp.pressed('KeyE')) world.action('me', 'interact');
+      }
+      this.acc += dt;
+      let n = 0;
+      while (this.acc >= STEP && n++ < 6) { world.update(STEP); this.acc -= STEP; }
+      for (const e of world.drainEvents()) { engine.renderer.onEvent(e, world, 'me'); engine.gameEvent(e, 'me'); }
+    }
+    if (world.over && !this.ended) {
+      this.ended = true;
+      const sum = world.summaryFor(me);
+      const res = applyRun(sum);
+      setTimeout(() => ui.set({ over: { summary: sum, result: res, team: null } }), 1200);
+    }
+    const view = {
+      players: world.players, enemies: world.enemies, projectiles: world.projectiles, pickups: world.pickups, zones: world.zones, allies: world.allies,
+      wave: world.wave, phase: world.phase, countdown: world.countdown, remaining: world.spawnQueue.reduce((a, q) => a + q.group, 0) + world.enemies.length,
+      totalKilled: world.totalKilled, score: world.score, time: world.time, storm: world.storm,
+      bossInfo: world.boss && !world.boss.dead ? { type: world.boss.type, hp: world.boss.hp, maxHp: world.boss.maxHp, phase: world.boss.phase, armor: world.boss.armor } : null,
+    };
+    engine.renderer.mouse = { ...inp.mouse };
+    engine.renderer.follow(me, world.map, dt, false, look);
+    const amb = Math.max(world.mapDef.ambient, (this.event && this.event.mods.ambient) || 0);
+    engine.renderer.draw(view, this.mapView, { dt: st.paused ? 0 : dt, time: engine.time, me, meId: 'me', showNames: false, crosshair: !blocked, ambient: amb, storm: world.storm, lowHp: me.hp / me.maxHp < 0.3 && !me.dead });
+    engine.hudT -= dt;
+    if (engine.hudT <= 0) {
+      engine.hudT = 0.08;
+      ui.set({ hud: buildHud(view, me, { crate: nearestCrate(world.pickups, me), online: false, mapName: world.mapDef.name, eventName: this.event?.name }) });
+    }
+    void paused;
+  }
+}
+
+// ======================================================================= ONLINE
+const INTERP = 0.11;
+class OnlineGame {
+  constructor(engine, msg) {
+    this.kind = 'online';
+    this.engine = engine;
+    this.mapId = msg.mapId;
+    this.mapDef = MAP_MAP[msg.mapId];
+    this.map = generateMap(this.mapDef.layout, msg.seed);
+    this.mapView = new MapView(this.map, this.mapDef.layout);
+    this.myId = netState.get().id;
+    const lo = loadout();
+    this.me = newPlayer(this.myId, lo);
+    this.me.mods = freshMods();
+    computeStats(this.me);
+    const sp = (msg.players || []).find(p => p.id === this.myId);
+    if (sp) { this.me.x = sp.x; this.me.y = sp.y; } else { this.me.x = this.map.playerSpawn.x; this.me.y = this.map.playerSpawn.y; }
+    this.snaps = [];
+    this.offset = null;
+    this.sendT = 0;
+    this.lastTp = null; this.lastDash = null;
+    this.ended = false;
+    this.event = msg.eventId ? EVENTS.find(e => e.id === msg.eventId) : null;
+    this.view = { players: [this.me], enemies: [], projectiles: [], pickups: [], zones: [], allies: [] };
+    engine.renderer.follow(this.me, this.map, 0, true);
+    engine.renderer.corpses = []; engine.renderer.fx = []; engine.renderer.particles = [];
+  }
+
+  onSnap(msg) {
+    const now = performance.now() / 1000;
+    const s = msg.s;
+    const off = s.t - now;
+    this.offset = this.offset === null ? off : this.offset + (off - this.offset) * 0.08;
+    if (off > this.offset) this.offset += (off - this.offset) * 0.3;
+    this.snaps.push({ t: s.t, s, E: readEnemies(s.E), A: readAllies(s.A), recv: now });
+    if (this.snaps.length > 30) this.snaps.shift();
+    const latest = this.snaps[this.snaps.length - 1];
+    this.latest = latest;
+    for (const e of msg.ev) { this.engine.renderer.onEvent(e, this.view, this.myId); this.engine.gameEvent(e, this.myId); }
+  }
+
+  onOver(msg) {
+    if (this.ended) return;
+    this.ended = true;
+    const res = applyRun(msg.summary, netMode() === 'p2p');
+    setTimeout(() => ui.set({ over: { summary: msg.summary, result: res, team: msg.team } }), 1000);
+  }
+
+  chooseCard(i) { send({ t: 'act', a: 'card', i }); }
+
+  frame(dt) {
+    const { engine, me, map } = this;
+    const inp = engine.input;
+    const st = ui.get();
+    const L = this.latest;
+    const blocked = !!st.paused || !!st.cards || !!st.over;
+    const mv = blocked ? { mx: 0, my: 0 } : inp.move();
+    const { aim, look, firing } = fireControl(engine, me, this.view.enemies, map, blocked);
+    me.aim = aim;
+    me.firing = firing;
+    // estado autoritativo do servidor para o meu cachorro
+    if (L) {
+      const P = L.s.P.find(p => p.id === this.myId);
+      if (P) {
+        for (const k of ['hp', 'maxHp', 'down', 'dead', 'level', 'xp', 'xpNext', 'bones', 'kills', 'score', 'pend', 'abilityCd', 'abilityMax', 'shieldT', 'jumpT',
+          'vortexT', 'spinT', 'hoseT', 'trailT', 'flashT', 'invulnT', 'downT', 'reviveP', 'weaponId', 'wl', 'ev', 'speed', 'dodgeCdMul', 'buffs', 'dogId', 'skin', 'hat', 'collar', 'name']) me[k] = P[k];
+        me.down = !!P.down; me.dead = !!P.dead;
+        me.weapon = me.weapon || {}; me.weapon.slowMove = WEAPON_MAP[P.weaponId]?.slowMove;
+        if (this.lastTp !== null && P.tp !== this.lastTp) { me.x = P.x; me.y = P.y; }
+        this.lastTp = P.tp;
+        if (this.lastDash !== null && P.dashSeq !== this.lastDash && P.dashDir) { me.dashT = P.dashT; me.dashDir = P.dashDir; me.dashSpeed = P.dashSpeed; }
+        this.lastDash = P.dashSeq;
+        if (me.down || me.dead) { me.x += (P.x - me.x) * 0.5; me.y += (P.y - me.y) * 0.5; }
+      }
+    }
+    // predição local do movimento
+    const dodgeT = me.dodgeT, dashT = me.dashT;
+    tickPlayerTimers(me, dt);
+    me.dodgeT = Math.max(0, dodgeT - dt); me.dashT = Math.max(0, dashT - dt);
+    if (!blocked) {
+      if (inp.pressed('ShiftLeft') || inp.pressed('ShiftRight') || inp.pressed('Mouse2')) { if (tryDodge(me, mv)) send({ t: 'act', a: 'dodge' }); }
+      if (inp.pressed('Space')) send({ t: 'act', a: 'ability' });
+      if (inp.pressed('KeyE')) send({ t: 'act', a: 'interact' });
+    }
+    movePlayer(me, mv, dt, map, { storm: L && L.s.storm });
+    this.sendT -= dt;
+    if (this.sendT <= 0) {
+      this.sendT = 1 / 30;
+      send({ t: 'in', mx: +mv.mx.toFixed(3), my: +mv.my.toFixed(3), aim: +aim.toFixed(3), firing, x: +me.x.toFixed(1), y: +me.y.toFixed(1), vx: Math.round(me.vx), vy: Math.round(me.vy), moving: me.moving });
+    }
+    // monta a visão interpolada
+    const view = this.view;
+    if (L) {
+      const now = performance.now() / 1000;
+      const rt = now + this.offset - INTERP;
+      let a = null, b = null;
+      for (let i = this.snaps.length - 1; i >= 0; i--) if (this.snaps[i].t <= rt) { a = this.snaps[i]; b = this.snaps[i + 1] || a; break; }
+      if (!a) { a = this.snaps[0]; b = a; }
+      const k = b.t > a.t ? Math.max(0, Math.min(1, (rt - a.t) / (b.t - a.t))) : 1;
+      const bMap = new Map(b.E.map(e => [e.id, e]));
+      view.enemies = a.E.map(e => { const e2 = bMap.get(e.id); if (!e2) return e; return { ...e2, x: e.x + (e2.x - e.x) * k, y: e.y + (e2.y - e.y) * k }; });
+      for (const e of b.E) if (!a.E.find(q => q.id === e.id)) view.enemies.push(e);
+      const bA = new Map(b.A.map(x => [x.id, x]));
+      view.allies = a.A.map(x => { const y = bA.get(x.id); return y ? { ...y, x: x.x + (y.x - x.x) * k, y: x.y + (y.y - x.y) * k } : x; });
+      // projéteis: extrapolados a partir do snapshot mais recente
+      const since = Math.min(0.12, now - L.recv);
+      view.projectiles = readProjectiles(L.s.Pr).map(p => (p.lob ? p : { ...p, x: p.x + p.vx * since, y: p.y + p.vy * since }));
+      view.pickups = readPickups(L.s.K);
+      view.zones = readZones(L.s.Z);
+      const pa = new Map(a.s.P.map(p => [p.id, p]));
+      view.players = L.s.P.map(P => {
+        if (P.id === this.myId) return me;
+        const p0 = pa.get(P.id) || P;
+        const pb = b.s.P.find(q => q.id === P.id) || P;
+        return { ...P, x: p0.x + (pb.x - p0.x) * k, y: p0.y + (pb.y - p0.y) * k };
+      });
+      if (!view.players.includes(me)) view.players.push(me);
+      const bi = L.s.boss;
+      view.bossInfo = bi;
+      if (bi) for (const e of view.enemies) if (e.type === bi.type) { e.phase = bi.phase; e.armor = bi.armor; }
+      view.wave = L.s.wave; view.phase = PHASES[L.s.ph]; view.countdown = L.s.cd; view.remaining = L.s.rem; view.totalKilled = L.s.kl;
+      view.score = L.s.sc; view.time = L.s.t; view.storm = L.s.storm;
+    }
+    engine.renderer.mouse = { ...inp.mouse };
+    engine.renderer.follow(me, map, dt, false, look);
+    const amb = Math.max(this.mapDef.ambient, (this.event && this.event.mods.ambient) || 0);
+    engine.renderer.draw(view, this.mapView, { dt, time: engine.time, me, meId: this.myId, showNames: profile.get().settings.showNames, crosshair: !blocked, ambient: amb, storm: view.storm, lowHp: me.maxHp && me.hp / me.maxHp < 0.3 && !me.dead });
+    engine.hudT -= dt;
+    if (engine.hudT <= 0 && L) {
+      engine.hudT = 0.08;
+      const roomPlayers = netState.get().room?.players || [];
+      const hud = buildHud(view, me, { crate: nearestCrate(view.pickups, me), ping: netState.get().ping, online: true, mapName: this.mapDef.name, eventName: this.event?.name });
+      for (const hp of hud.players) { const rp = roomPlayers.find(r => r.id === hp.id); hp.ping = rp ? rp.ping : 0; if (rp) hp.connected = rp.connected; }
+      ui.set({ hud });
+    }
+  }
+}

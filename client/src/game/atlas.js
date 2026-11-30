@@ -1,0 +1,74 @@
+// Atlas de sprites gerado por tools/build-atlas.mjs a partir das sprite sheets do jogo.
+import ATLAS from './atlas.json';
+import { makeCanvas } from './pixel.js';
+
+const pages = [];
+let loaded = false;
+
+export function loadAtlas() {
+  return Promise.all(ATLAS.pages.map((src, i) => new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => { pages[i] = img; res(); };
+    img.onerror = () => rej(new Error('Falha ao carregar ' + src));
+    img.src = '/' + src;
+  }))).then(() => { loaded = true; });
+}
+
+export const atlasReady = () => loaded;
+
+export function count(id, anim) { return (ATLAS.anims[id] && ATLAS.anims[id][anim]) || 0; }
+export function has(id, anim) { return count(id, anim) > 0; }
+
+const frameCache = new Map();
+// Retorna { img, sx, sy, w, h } ou null
+export function frame(id, anim, i = 0) {
+  const n = count(id, anim);
+  if (!n) return null;
+  const key = `${id}/${anim}/${((i % n) + n) % n}`;
+  let f = frameCache.get(key);
+  if (f) return f;
+  const d = ATLAS.frames[key];
+  if (!d || !pages[d[0]]) return null;
+  f = { img: pages[d[0]], sx: d[1], sy: d[2], w: d[3], h: d[4] };
+  frameCache.set(key, f);
+  return f;
+}
+
+// Quadro como canvas independente (para padrões de ladrilho e tingimento)
+const canvasCache = new Map();
+export function frameCanvas(id, anim, i = 0, tint = null, tintA = 0.45) {
+  const key = `${id}/${anim}/${i}/${tint}/${tintA}`;
+  let c = canvasCache.get(key);
+  if (c) return c;
+  const f = frame(id, anim, i);
+  if (!f) return null;
+  c = makeCanvas(f.w, f.h);
+  const ctx = c.getContext('2d');
+  ctx.drawImage(f.img, f.sx, f.sy, f.w, f.h, 0, 0, f.w, f.h);
+  if (tint) {
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.globalAlpha = tintA;
+    ctx.fillStyle = tint;
+    ctx.fillRect(0, 0, f.w, f.h);
+  }
+  canvasCache.set(key, c);
+  return c;
+}
+
+// Data URL para a interface React (retratos, ícones de arma)
+const urlCache = new Map();
+export function frameURL(id, anim, i = 0, maxSize = 160) {
+  const key = `${id}/${anim}/${i}/${maxSize}`;
+  let u = urlCache.get(key);
+  if (u !== undefined) return u;
+  const f = frame(id, anim, i);
+  if (!f) { urlCache.set(key, null); return null; }
+  const s = Math.min(1, maxSize / Math.max(f.w, f.h));
+  const c = makeCanvas(Math.round(f.w * s), Math.round(f.h * s));
+  const ctx = c.getContext('2d');
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(f.img, f.sx, f.sy, f.w, f.h, 0, 0, c.width, c.height);
+  u = c.toDataURL();
+  urlCache.set(key, u);
+  return u;
+}

@@ -1,0 +1,236 @@
+import React, { useEffect } from 'react';
+import { ui, useStore } from '../state/store.js';
+import { profile, setSetting } from '../state/profile.js';
+import { CARD_MAP } from '../../../shared/data/upgrades.js';
+import { WEAPON_MAP } from '../../../shared/data/weapons.js';
+import { DOG_MAP } from '../../../shared/data/dogs.js';
+import { RARITIES } from '../../../shared/data/rarity.js';
+import { Bar, Bones, Btn, Frame, Icon, Portrait, Rarity, WeaponIcon, fmtTime } from './common.jsx';
+import { frameURL } from '../game/atlas.js';
+import { leaveRoom } from '../game/net.js';
+import { FIRE_MODES, FIRE_LABEL } from '../game/engine.js';
+
+export function Hud({ engine }) {
+  const hud = useStore(ui, s => s.hud);
+  const mode = useStore(ui, s => s.mode);
+  if (!hud) return null;
+  const w = WEAPON_MAP[hud.weaponId];
+  const abReady = hud.abilityCd <= 0;
+  const abPct = hud.abilityMax ? 1 - hud.abilityCd / hud.abilityMax : 1;
+  const dgPct = hud.dodgeMax ? 1 - hud.dodgeCd / hud.dodgeMax : 1;
+  return (
+    <div className="hud">
+      {/* jogador */}
+      <div className="hud-player frame-mini">
+        <Portrait id={hud.dogId} size={58} />
+        <div className="hud-bars">
+          <div className="hud-name">{DOG_MAP[hud.dogId]?.name} <span className="lv">NV {hud.level}</span></div>
+          <Bar value={hud.hp} max={hud.maxHp} color={hud.hp / hud.maxHp < 0.3 ? '#ff4a4a' : '#4ae070'} h={14} label={`${hud.hp} / ${hud.maxHp}`} />
+          <Bar value={hud.xp} max={hud.xpNext} color="#40b8ff" h={7} />
+          <div className="hud-buffs">
+            {hud.buffs.rate > 0 && <span className="buff" style={{ color: '#60d0ff' }}>CADÊNCIA</span>}
+            {hud.buffs.dmg > 0 && <span className="buff" style={{ color: '#ffd040' }}>DANO+</span>}
+            {hud.buffs.speed > 0 && <span className="buff" style={{ color: '#80ff80' }}>VELOC.</span>}
+            {hud.buffs.frenzy > 0 && <span className="buff" style={{ color: '#ff8040' }}>FÚRIA</span>}
+            {hud.buffs.crit > 0 && <span className="buff" style={{ color: '#ff60c0' }}>SORTE</span>}
+            {hud.pend > 0 && <span className="buff" style={{ color: '#ffd040' }}>+{hud.pend} CARTA{hud.pend > 1 ? 'S' : ''}</span>}
+          </div>
+        </div>
+      </div>
+      {/* arma + habilidades */}
+      <div className="hud-loadout">
+        <div className="hud-weapon frame-mini" style={{ borderColor: RARITIES[w?.rarity]?.color }}>
+          <WeaponIcon id={hud.weaponId} size={52} />
+          <div>
+            <div className="wname">{hud.evolved ? w?.evo?.name : w?.name}</div>
+            <div className="wlv">{'★'.repeat(hud.wl)}{hud.evolved ? ' EVO' : ''}</div>
+          </div>
+        </div>
+        <div className={`hud-skill frame-mini ${abReady ? 'ready' : ''}`} title={hud.abilityName}>
+          <Portrait id={hud.dogId} anim="special" size={46} />
+          <div className="cd-cover" style={{ height: `${(1 - abPct) * 100}%` }} />
+          {!abReady && <div className="cd-num">{Math.ceil(hud.abilityCd)}</div>}
+          <div className="key">ESPAÇO</div>
+        </div>
+        <div className={`hud-skill small frame-mini ${dgPct >= 1 ? 'ready' : ''}`} title="Esquiva">
+          <Icon name="wind" size={30} />
+          <div className="cd-cover" style={{ height: `${(1 - Math.min(1, dgPct)) * 100}%` }} />
+          <div className="key">SHIFT</div>
+        </div>
+      </div>
+      {/* onda */}
+      <div className="hud-wave">
+        <div className="wave-n">ONDA {hud.wave || 0}</div>
+        {hud.phase === 'combat' && <div className="wave-sub">Gatos restantes: <b>{hud.remaining}</b></div>}
+        {hud.phase === 'countdown' && <div className="wave-sub">Próxima onda em <b>{Math.ceil(hud.countdown)}s</b></div>}
+        {hud.phase === 'cards' && <div className="wave-sub">Escolhendo melhorias...</div>}
+        {hud.storm && <div className="wave-sub" style={{ color: '#e8c070' }}>TEMPESTADE DE AREIA</div>}
+        {hud.eventName && <div className="wave-sub" style={{ color: '#ff80c0' }}>EVENTO: {hud.eventName}</div>}
+      </div>
+      {/* chefe */}
+      {hud.boss && (
+        <div className="boss-bar">
+          <Portrait id={hud.boss.type === 'rainha' && hud.boss.phase >= 2 ? 'rainha' : bossArt(hud.boss.type)} anim={hud.boss.type === 'rainha' && hud.boss.phase >= 2 ? 'portrait2' : 'portrait'} size={52} />
+          <div style={{ flex: 1 }}>
+            <div className="boss-name">{hud.boss.name} <span>{hud.boss.title}{hud.boss.phase > 1 ? ` — FASE ${hud.boss.phase}` : ''}{hud.boss.armor ? ' — BLINDADO' : ''}</span></div>
+            <Bar value={hud.boss.hp} max={hud.boss.maxHp} color="linear-gradient(180deg,#ff6060,#c01830)" h={16} />
+          </div>
+        </div>
+      )}
+      {/* placar */}
+      <div className="hud-score frame-mini">
+        <div><Icon name="skull" size={18} /> {hud.killed}</div>
+        <div><Bones n={hud.bones} /></div>
+        <div><Icon name="trophy" size={18} /> {hud.score.toLocaleString('pt-BR')}</div>
+        <div><Icon name="clock" size={18} /> {fmtTime(hud.time || 0)}</div>
+        {hud.online && <div className="ping" style={{ color: hud.ping < 80 ? '#60ff80' : hud.ping < 160 ? '#ffd040' : '#ff6060' }}>{signal(hud.ping)} {hud.ping}ms</div>}
+      </div>
+      {mode === 'online' && hud.players.length > 1 && (
+        <div className="hud-team">
+          {hud.players.filter(p => !p.me).map(p => (
+            <div key={p.id} className={`team-row ${p.down ? 'down' : ''} ${p.dead ? 'dead' : ''}`}>
+              <Portrait id={p.dogId} size={30} />
+              <div style={{ flex: 1 }}>
+                <div className="tname">{p.name} {!p.connected && <span style={{ color: '#ff6060' }}>(desconectado)</span>} {p.down && <span style={{ color: '#ff6060' }}>CAÍDO!</span>}</div>
+                <Bar value={p.hp} max={p.maxHp} h={6} color="#4ae070" />
+              </div>
+              <span className="ping-sm" style={{ color: (p.ping || 0) < 80 ? '#60ff80' : (p.ping || 0) < 160 ? '#ffd040' : '#ff6060' }}>{signal(p.ping || 0)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      {hud.crate && (
+        <div className="crate-prompt frame-mini" style={{ borderColor: RARITIES[hud.crate.rarity]?.color }}>
+          <WeaponIcon id={hud.crate.wid} size={40} />
+          <span><b>[E]</b> Pegar <b style={{ color: RARITIES[hud.crate.rarity]?.color }}>{hud.crate.name}</b></span>
+        </div>
+      )}
+      {hud.down && <div className="down-msg">VOCÊ CAIU! Um aliado pode te reviver ({Math.ceil(hud.downT || 0)}s)</div>}
+      <div className="hud-hint">WASD mover • Mouse mirar/atirar • ESPAÇO habilidade • SHIFT esquivar • E interagir • F modo de tiro: <b style={{ color: '#80d0ff' }}>{FIRE_LABEL[hud.fireMode]}</b> • ESC menu</div>
+      <Cards engine={engine} />
+      <Pause engine={engine} />
+      <GameOver engine={engine} />
+    </div>
+  );
+}
+
+const bossArt = t => (t === 'persa_gordo' ? 'persa' : t === 'siames_sombra' ? 'siames' : t);
+const signal = ms => (ms < 80 ? '▂▄▆█' : ms < 160 ? '▂▄▆' : ms < 300 ? '▂▄' : '▂');
+
+function Cards({ engine }) {
+  const cards = useStore(ui, s => s.cards);
+  const hud = useStore(ui, s => s.hud);
+  useEffect(() => {
+    if (!cards) return;
+    const fn = e => { const n = parseInt(e.key, 10); if (n >= 1 && n <= cards.length) engine.chooseCard(n - 1); };
+    addEventListener('keydown', fn);
+    return () => removeEventListener('keydown', fn);
+  }, [cards, engine]);
+  if (!cards || ui.get().over) return null;
+  return (
+    <div className="cards-back">
+      <div className="cards-title">ESCOLHA UMA MELHORIA {hud && hud.pend > 1 ? `(${hud.pend} restantes)` : ''}</div>
+      <div className="cards">
+        {cards.map((id, i) => {
+          const evo = id === 'evo';
+          const c = evo ? null : CARD_MAP[id];
+          const w = hud && WEAPON_MAP[hud.weaponId];
+          const rar = evo ? 'mitica' : c.rarity;
+          return (
+            <button key={i} className={`card ${evo ? 'evo' : ''}`} style={{ '--rc': RARITIES[rar].color }} onClick={() => engine.chooseCard(i)}>
+              <div className="card-key">{i + 1}</div>
+              <div className="card-icon">{evo ? <WeaponIcon id={hud.weaponId} variant="mitica" size={72} /> : <Icon name={c.icon} size={56} />}</div>
+              <div className="card-name">{evo ? `EVOLUÇÃO: ${w?.evo?.name}` : c.name}</div>
+              <Rarity r={rar} />
+              <div className="card-desc">{evo ? w?.evo?.desc : c.desc}</div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function Pause({ engine }) {
+  const paused = useStore(ui, s => s.paused);
+  const mode = useStore(ui, s => s.mode);
+  const settings = useStore(profile, p => p.settings);
+  if (!paused) return null;
+  const quit = () => { if (mode === 'online') leaveRoom(); ui.set({ paused: false }); engine.quitGame(); };
+  return (
+    <Frame title={mode === 'online' ? 'MENU (a partida continua!)' : 'PAUSADO'} onClose={() => ui.set({ paused: false })}>
+      <div className="pause">
+        <Btn onClick={() => ui.set({ paused: false })}>CONTINUAR</Btn>
+        <VolumeSliders settings={settings} />
+        <FireModePicker value={settings.fireMode} />
+        <label className="check"><input type="checkbox" checked={settings.autoAim} onChange={e => setSetting('autoAim', e.target.checked)} /> Mira automática</label>
+        <Btn color="red" onClick={quit}>{mode === 'online' ? 'SAIR DA SALA' : 'ABANDONAR PARTIDA'}</Btn>
+      </div>
+    </Frame>
+  );
+}
+
+export function FireModePicker({ value }) {
+  return (
+    <div className="fire-modes">
+      <b>Modo de tiro (tecla F)</b>
+      {FIRE_MODES.map(m => (
+        <label key={m} className="check"><input type="radio" name="firemode" checked={(value || 'manual') === m} onChange={() => setSetting('fireMode', m)} /> {FIRE_LABEL[m]}</label>
+      ))}
+    </div>
+  );
+}
+
+export function VolumeSliders({ settings }) {
+  return (
+    <div className="sliders">
+      {[['master', 'Volume geral'], ['music', 'Música'], ['sfx', 'Efeitos']].map(([k, l]) => (
+        <label key={k}>{l}<input type="range" min="0" max="1" step="0.05" value={settings[k]} onChange={e => setSetting(k, +e.target.value)} /><span>{Math.round(settings[k] * 100)}%</span></label>
+      ))}
+    </div>
+  );
+}
+
+function GameOver({ engine }) {
+  const over = useStore(ui, s => s.over);
+  const mode = useStore(ui, s => s.mode);
+  if (!over) return null;
+  const { summary: s, result: r, team } = over;
+  return (
+    <div className="modal-back">
+      <div className="frame modal gameover">
+        <div className="go-title">FIM DE JOGO</div>
+        <div className="go-sub">Os gatos venceram... desta vez.</div>
+        <div className="go-grid">
+          <div><span>Onda alcançada</span><b>{s.wave}</b></div>
+          <div><span>Gatos derrotados</span><b>{s.kills}</b></div>
+          <div><span>Pontuação</span><b>{s.score.toLocaleString('pt-BR')}</b></div>
+          <div><span>Tempo</span><b>{fmtTime(s.time)}</b></div>
+          <div><span>Chefes</span><b>{s.bosses}</b></div>
+          <div><span>Nível</span><b>{s.level}</b></div>
+        </div>
+        {r.newBest && <div className="go-best">NOVO RECORDE DE ONDA!</div>}
+        <div className="go-rewards frame-mini">
+          <div>Ossinhos coletados <Bones n={r.collected} /></div>
+          <div>Bônus de ondas <Bones n={r.waveBonus} /></div>
+          {r.coopBonus > 0 && <div>Bônus cooperativo (+25%) <Bones n={r.coopBonus} /></div>}
+          <div className="total">TOTAL <Bones n={r.total} big /></div>
+        </div>
+        {r.missions.length > 0 && <div className="go-missions">Missões concluídas: {r.missions.join(' • ')} — resgate no Mural de Missões!</div>}
+        {team && (
+          <div className="go-team">
+            {team.map(t => (
+              <div key={t.id} className="team-row"><Portrait id={t.dogId} size={30} /><b>{t.name}</b><span>{t.kills} abates</span><span>{t.dmg.toLocaleString('pt-BR')} dano</span><span>{t.revives} reviveu</span></div>
+            ))}
+          </div>
+        )}
+        <div className="go-buttons">
+          {mode === 'solo' && <Btn onClick={() => engine.startSolo(s.mapId, s.eventId)}>JOGAR DE NOVO</Btn>}
+          <Btn color="blue" onClick={() => engine.startHub()}>{mode === 'online' ? 'VOLTAR AO LOBBY DA SALA' : 'VOLTAR AO LOBBY'}</Btn>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export { frameURL };

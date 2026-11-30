@@ -1,0 +1,539 @@
+import React, { useEffect, useState } from 'react';
+import { ui, useStore, toast } from '../state/store.js';
+import {
+  profile, buyDog, buySkin, buyWeapon, upgradeWeapon, buyPerm, buyHat, buyMap, mapUnlocked, openChest, claimMission, claimAchievement,
+  achievementProgress, eventState, claimEvent, setSetting, setName, dogStatus, claimDogChallenge, update, ensureDaily,
+} from '../state/profile.js';
+import { DOGS, DOG_MAP, DOG_CHALLENGES } from '../../../shared/data/dogs.js';
+import { WEAPONS, WEAPON_MAP, weaponUpgradeCost, WEAPON_MAX_LEVEL, weaponStats } from '../../../shared/data/weapons.js';
+import { PERMS, permCost, HATS, COLLARS, CHESTS, ACHIEVEMENTS, EVENTS } from '../../../shared/data/meta.js';
+import { MAPS } from '../../../shared/data/maps.js';
+import { CATS, BOSSES } from '../../../shared/data/cats.js';
+import { RARITIES, RARITY_ORDER } from '../../../shared/data/rarity.js';
+import { Frame, Btn, Rarity, Bones, Icon, Portrait, WeaponIcon, Bar, Stat, fmtTime } from './common.jsx';
+import { VolumeSliders, FireModePicker } from './Hud.jsx';
+import { AccountPanel } from './Title.jsx';
+import { hatURL } from '../game/sprites.js';
+import { frameURL } from '../game/atlas.js';
+import { catArt } from '../game/art.js';
+import { sfx } from '../game/audio.js';
+import { netState, connect, createRoom, joinRoom, leaveRoom, setReady, setRoomMap, startRoom, pushLoadout } from '../game/net.js';
+
+const close = () => ui.set({ menu: null });
+const buyFx = ok => sfx(ok ? 'buy' : 'error');
+
+export function Menus({ engine }) {
+  const menu = useStore(ui, s => s.menu);
+  switch (menu) {
+    case 'kennel': return <Kennel />;
+    case 'arsenal': return <Arsenal />;
+    case 'shop': return <Shop />;
+    case 'upgrades': return <Academy />;
+    case 'missions': return <Missions />;
+    case 'stats': return <Stats />;
+    case 'multiplayer': return <Multiplayer engine={engine} />;
+    case 'events': return <Events engine={engine} />;
+    case 'customize': return <Salon />;
+    case 'play': return <PlayMenu engine={engine} />;
+    case 'settings': return <Settings engine={engine} />;
+    default: return null;
+  }
+}
+
+// ------------------------------------------------------------ CANIL
+function Kennel() {
+  const p = useStore(profile);
+  const [sel, setSel] = useState(p.dog);
+  const d = DOG_MAP[sel];
+  const st = dogStatus(sel);
+  const owned = st === 'owned';
+  const ch = DOG_CHALLENGES[sel];
+  const maxHp = 190, maxSp = 112;
+  return (
+    <Frame title="CANIL — SELEÇÃO DE CACHORROS" onClose={close} wide>
+      <div className="split">
+        <div className="grid dogs">
+          {DOGS.map(dg => {
+            const o = p.dogs.includes(dg.id);
+            return (
+              <button key={dg.id} className={`tile ${sel === dg.id ? 'sel' : ''} ${o ? '' : 'locked'} ${dg.art ? '' : 'soon'}`} style={{ '--rc': RARITIES[dg.rarity].color }} onClick={() => { sfx('click'); setSel(dg.id); }}>
+                {dg.art ? <Portrait id={dg.id} size={62} /> : <div className="soon-box">?</div>}
+                <div className="tile-name">{dg.name}</div>
+                {p.dog === dg.id && <div className="tag-eq">EM USO</div>}
+              </button>
+            );
+          })}
+        </div>
+        <div className="detail">
+          <div className="detail-head">
+            {d.art ? <Portrait id={d.id} size={110} /> : <div className="soon-box big">?</div>}
+            <div>
+              <h2>{d.name}</h2>
+              <div className="nick">"{d.nick}"</div>
+              <Rarity r={d.rarity} />
+            </div>
+          </div>
+          <p className="desc">{d.desc}</p>
+          <Stat label="Vida" value={d.hp} max={maxHp} color="#4ae070" />
+          <Stat label="Velocidade" value={d.speed} max={maxSp} color="#40c0ff" />
+          <Stat label="Dano" value={d.dmg} max={1.3} color="#ff6060" />
+          <Stat label="Cadência" value={d.fireRate} max={1.3} color="#ffd040" />
+          <div className="ability frame-mini">
+            {d.art && <Portrait id={d.id} anim="special" size={48} />}
+            <div><b>{d.ability.name}</b> <span className="cd">recarga {d.ability.cd}s</span><div>{d.ability.desc}</div></div>
+          </div>
+          {!d.art ? <div className="note">Esta raça chega numa próxima atualização da coleção (falta a sprite sheet).</div>
+            : owned ? (
+              <>
+                <div className="skins">
+                  {d.skins.map((s, i) => {
+                    const have = (p.skins[d.id] || [0]).includes(i);
+                    const on = (p.skinSel[d.id] || 0) === i;
+                    return <Btn key={i} small color={on ? 'green' : have ? 'blue' : 'gray'} onClick={() => buyFx(buySkin(d.id, i))}>{s.name}{!have && s.price ? <> — <Bones n={s.price} /></> : ''}</Btn>;
+                  })}
+                </div>
+                <Btn disabled={p.dog === d.id} onClick={() => { update(q => { q.dog = d.id; }); pushLoadout(); sfx('bark'); toast(`${d.name} selecionado!`); }}>{p.dog === d.id ? 'SELECIONADO' : 'SELECIONAR'}</Btn>
+              </>
+            ) : (
+              <div className="buy-row">
+                <Btn disabled={p.bones < d.price} onClick={() => { const ok = buyDog(d.id); buyFx(ok); if (ok) { toast(`${d.name} entrou para a matilha!`, '#60ff90'); pushLoadout(); } }}>COMPRAR <Bones n={d.price} /></Btn>
+                {ch && <Btn color={st === 'challenge' ? 'green' : 'gray'} disabled={st !== 'challenge'} onClick={() => buyFx(claimDogChallenge(d.id))}>DESAFIO: {ch.text} ({Math.min(ch.goal, Math.floor(p.stats[ch.stat] || 0))}/{ch.goal})</Btn>}
+              </div>
+            )}
+        </div>
+      </div>
+    </Frame>
+  );
+}
+
+// ------------------------------------------------------------ ARSENAL
+function Arsenal() {
+  const p = useStore(profile);
+  const [sel, setSel] = useState(p.weapon);
+  const [filter, setFilter] = useState('todas');
+  const w = WEAPON_MAP[sel];
+  const lv = p.weapons[sel] || 0;
+  const s = weaponStats(sel, Math.max(1, lv));
+  const list = WEAPONS.filter(x => filter === 'todas' || x.type === filter || (filter === 'minhas' && p.weapons[x.id]));
+  const specials = [];
+  if (s.pierce) specials.push(`Atravessa ${s.pierce >= 99 ? 'todos' : s.pierce}`); if (s.bounce) specials.push(`Ricocheteia ${s.bounce}x`);
+  if (s.explode) specials.push(`Explode (raio ${s.explode.r})`); if (s.slip) specials.push('Faz escorregar'); if (s.bubble) specials.push('Prende em bolhas');
+  if (s.boomerang) specials.push('Vai e volta'); if (s.cloud) specials.push('Nuvem tóxica'); if (s.burn) specials.push('Queima'); if (s.homing) specials.push('Teleguiado');
+  if (s.burst) specials.push(`Rajada de ${s.burst.n}`); if (s.spinup) specials.push('Precisa aquecer');
+  return (
+    <Frame title="ARSENAL" onClose={close} wide>
+      <div className="tabs">{[['todas', 'Todas'], ['criativa', 'Engraçadas'], ['real', 'Reais'], ['minhas', 'Minhas']].map(([k, l]) => <Btn key={k} small color={filter === k ? 'gold' : 'gray'} onClick={() => setFilter(k)}>{l}</Btn>)}</div>
+      <div className="split">
+        <div className="grid weapons">
+          {list.map(x => (
+            <button key={x.id} className={`tile ${sel === x.id ? 'sel' : ''} ${p.weapons[x.id] ? '' : 'locked'}`} style={{ '--rc': RARITIES[x.rarity].color }} onClick={() => { sfx('click'); setSel(x.id); }}>
+              <WeaponIcon id={x.id} size={54} />
+              <div className="tile-name">{x.name}</div>
+              {p.weapons[x.id] ? <div className="stars">{'★'.repeat(p.weapons[x.id])}</div> : <div className="price-sm"><Bones n={x.price} /></div>}
+              {p.weapon === x.id && <div className="tag-eq">EQUIPADA</div>}
+            </button>
+          ))}
+        </div>
+        <div className="detail">
+          <div className="detail-head">
+            <WeaponIcon id={w.id} size={110} />
+            <div><h2>{w.name}</h2><Rarity r={w.rarity} /> <span className="type">{w.type === 'real' ? 'Arma real' : 'Arma criativa'}</span></div>
+          </div>
+          <p className="desc">{w.desc}</p>
+          <div className="wstats">
+            <div>Dano <b>{s.dmg.toFixed(1)}{s.count > 1 ? ` x${s.count}` : ''}</b></div>
+            <div>Cadência <b>{s.rate.toFixed(1)}/s</b></div>
+            <div>Alcance <b>{s.range}</b></div>
+            <div>Velocidade <b>{s.speed}</b></div>
+          </div>
+          {specials.length > 0 && <div className="specials">{specials.map(x => <span key={x}>{x}</span>)}</div>}
+          <div className="variants">
+            {RARITY_ORDER.map((r, i) => <div key={r} className={`variant ${lv >= i + 1 || (i === 5 && false) ? 'on' : ''}`} title={i < 5 ? `Visual no nível ${i + 1}` : 'Visual da evolução'}><WeaponIcon id={w.id} variant={r} size={40} /></div>)}
+          </div>
+          {w.evo && <div className="ability frame-mini"><Icon name="evo" size={36} /><div><b>Evolução: {w.evo.name}</b><div>{w.evo.desc}</div><div className="cd">Aparece como carta durante a partida (a partir da onda 3).</div></div></div>}
+          {lv ? (
+            <div className="buy-row">
+              <Btn disabled={p.weapon === w.id} onClick={() => { update(q => { q.weapon = w.id; }); pushLoadout(); toast(`${w.name} equipada!`); }}>{p.weapon === w.id ? 'EQUIPADA' : 'EQUIPAR'}</Btn>
+              {lv < WEAPON_MAX_LEVEL ? <Btn color="green" disabled={p.bones < weaponUpgradeCost(w, lv)} onClick={() => { const ok = upgradeWeapon(w.id); buyFx(ok); if (ok) { toast(`${w.name} subiu para o nível ${lv + 1}!`, '#60ff90'); pushLoadout(); } }}>MELHORAR NV {lv + 1} <Bones n={weaponUpgradeCost(w, lv)} /></Btn> : <span className="maxed">NÍVEL MÁXIMO</span>}
+            </div>
+          ) : <Btn disabled={p.bones < w.price} onClick={() => { const ok = buyWeapon(w.id); buyFx(ok); if (ok) { toast(`${w.name} desbloqueada!`, '#60ff90'); pushLoadout(); } }}>DESBLOQUEAR <Bones n={w.price} /></Btn>}
+        </div>
+      </div>
+    </Frame>
+  );
+}
+
+// ------------------------------------------------------------ LOJA
+function Shop() {
+  const p = useStore(profile);
+  const [tab, setTab] = useState('chests');
+  const [reveal, setReveal] = useState(null);
+  return (
+    <Frame title="LOJA DO SEU ZÉ" onClose={close} wide>
+      <div className="tabs">{[['chests', 'Baús de Armas'], ['hats', 'Chapéus'], ['maps', 'Mapas']].map(([k, l]) => <Btn key={k} small color={tab === k ? 'gold' : 'gray'} onClick={() => setTab(k)}>{l}</Btn>)}<span className="spacer" /><Bones n={p.bones} big /></div>
+      {tab === 'chests' && (
+        <div className="row-cards">
+          {CHESTS.map(c => (
+            <div key={c.id} className="shop-card frame-mini">
+              <Icon name="chest" size={64} />
+              <h3>{c.name}</h3>
+              <p>{c.desc}</p>
+              <div className="odds">{Object.entries(c.weights).map(([r, v]) => <span key={r} style={{ color: RARITIES[r].color }}>{RARITIES[r].name} {Math.round(v / Object.values(c.weights).reduce((a, b) => a + b, 0) * 100)}%</span>)}</div>
+              <Btn disabled={p.bones < c.price} onClick={() => { const r = openChest(c.id); buyFx(!!r); if (r) setReveal(r); }}>ABRIR <Bones n={c.price} /></Btn>
+            </div>
+          ))}
+        </div>
+      )}
+      {tab === 'hats' && (
+        <div className="grid hats">
+          {HATS.map(h => {
+            const have = p.hats.includes(h.id);
+            return (
+              <button key={h.id} className={`tile ${p.hat === h.id ? 'sel' : ''}`} onClick={() => buyFx(buyHat(h.id))}>
+                {h.id !== 'none' ? <img className="px" src={hatURL(h.id, 6)} alt="" /> : <div className="soon-box">—</div>}
+                <div className="tile-name">{h.name}</div>
+                {have ? <div className="stars">{p.hat === h.id ? 'USANDO' : 'USAR'}</div> : <div className="price-sm"><Bones n={h.price} /></div>}
+              </button>
+            );
+          })}
+        </div>
+      )}
+      {tab === 'maps' && (
+        <div className="row-cards">
+          {MAPS.map(m => {
+            const un = mapUnlocked(m.id);
+            return (
+              <div key={m.id} className="shop-card frame-mini">
+                <h3>{m.name}</h3><p>{m.desc}</p>
+                {un ? <span className="maxed">DESBLOQUEADO</span> : <><div className="note">Alcance a onda {m.unlockWave} ou compre:</div><Btn disabled={p.bones < m.price} onClick={() => buyFx(buyMap(m.id))}>COMPRAR <Bones n={m.price} /></Btn></>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {reveal && (
+        <div className="reveal" onClick={() => setReveal(null)}>
+          <div className="reveal-box" style={{ '--rc': RARITIES[reveal.weapon.rarity].color }}>
+            <div className="reveal-rays" />
+            <WeaponIcon id={reveal.weapon.id} size={140} />
+            <h2>{reveal.weapon.name}</h2>
+            <Rarity r={reveal.weapon.rarity} />
+            <p>{reveal.dup ? <>Repetida! Você recebeu <Bones n={reveal.refund} /> de volta (e talvez um nível extra).</> : 'Nova arma desbloqueada no Arsenal!'}</p>
+            <Btn onClick={() => setReveal(null)}>OBA!</Btn>
+          </div>
+        </div>
+      )}
+    </Frame>
+  );
+}
+
+// ------------------------------------------------------------ ACADEMIA
+function Academy() {
+  const p = useStore(profile);
+  return (
+    <Frame title="ACADEMIA CANINA — MELHORIAS PERMANENTES" onClose={close} wide>
+      <div className="perm-list">
+        {PERMS.map(pm => {
+          const lv = p.perms[pm.id] || 0;
+          const cost = permCost(pm, lv);
+          return (
+            <div key={pm.id} className="perm frame-mini">
+              <Icon name={pm.icon} size={40} />
+              <div className="perm-info"><b>{pm.name}</b><div>{pm.desc}</div>
+                <div className="pips">{Array.from({ length: pm.max }, (_, i) => <i key={i} className={i < lv ? 'on' : ''} />)}</div></div>
+              {lv < pm.max ? <Btn disabled={p.bones < cost} onClick={() => { const ok = buyPerm(pm.id); buyFx(ok); if (ok) pushLoadout(); }}>TREINAR <Bones n={cost} /></Btn> : <span className="maxed">MÁXIMO</span>}
+            </div>
+          );
+        })}
+      </div>
+    </Frame>
+  );
+}
+
+// ------------------------------------------------------------ MISSÕES
+function Missions() {
+  const p = useStore(profile);
+  useEffect(() => { ensureDaily(); }, []);
+  const [tab, setTab] = useState('daily');
+  return (
+    <Frame title="MURAL DE MISSÕES" onClose={close} wide>
+      <div className="tabs">{[['daily', 'Missões Diárias'], ['ach', 'Conquistas']].map(([k, l]) => <Btn key={k} small color={tab === k ? 'gold' : 'gray'} onClick={() => setTab(k)}>{l}</Btn>)}</div>
+      {tab === 'daily' && (
+        <div className="mission-list">
+          <div className="note">Novas missões todos os dias. Progresso conta ao final de cada partida.</div>
+          {(p.daily?.missions || []).map((m, i) => (
+            <div key={i} className={`mission frame-mini ${m.claimed ? 'done' : ''}`}>
+              <Icon name="scroll" size={36} />
+              <div className="m-info"><b>{m.text}</b><Bar value={m.progress} max={m.goal} color="#ffd040" h={10} label={`${Math.floor(m.progress)}/${m.goal}`} /></div>
+              {m.claimed ? <span className="maxed">RESGATADA</span> : <Btn disabled={m.progress < m.goal} onClick={() => buyFx(claimMission(i))}>RESGATAR <Bones n={m.reward} /></Btn>}
+            </div>
+          ))}
+        </div>
+      )}
+      {tab === 'ach' && (
+        <div className="mission-list">
+          {ACHIEVEMENTS.map(a => {
+            const st = p.achievements[a.id];
+            const prog = achievementProgress(a, p);
+            return (
+              <div key={a.id} className={`mission frame-mini ${st === 'claimed' ? 'done' : ''}`}>
+                <Icon name="trophy" size={36} />
+                <div className="m-info"><b>{a.name}</b> <span className="cd">{a.desc}</span><Bar value={prog} max={a.goal} color="#b070ff" h={8} label={`${Math.floor(prog)}/${a.goal}`} /></div>
+                {st === 'claimed' ? <span className="maxed">OK</span> : <Btn disabled={st !== 'ready'} onClick={() => buyFx(claimAchievement(a.id))}><Bones n={a.reward} /></Btn>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Frame>
+  );
+}
+
+// ------------------------------------------------------------ ESTATÍSTICAS
+function Stats() {
+  const p = useStore(profile);
+  const s = p.stats;
+  const [tab, setTab] = useState('geral');
+  const [board, setBoard] = useState(null);
+  useEffect(() => { if (tab === 'rank') fetch('/api/leaderboard').then(r => r.json()).then(d => setBoard(d.rows)).catch(() => setBoard([])); }, [tab]);
+  const fav = Object.entries(s.dogRuns || {}).sort((a, b) => b[1] - a[1])[0];
+  return (
+    <Frame title="SALA DE TROFÉUS — ESTATÍSTICAS" onClose={close} wide>
+      <div className="tabs">{[['geral', 'Geral'], ['bestiario', 'Bestiário Felino'], ['rank', 'Ranking Global']].map(([k, l]) => <Btn key={k} small color={tab === k ? 'gold' : 'gray'} onClick={() => setTab(k)}>{l}</Btn>)}</div>
+      {tab === 'geral' && (
+        <div className="stats-grid">
+          {[['Partidas', s.runs], ['Melhor onda', s.bestWave], ['Melhor pontuação', s.bestScore.toLocaleString('pt-BR')], ['Gatos derrotados', s.kills.toLocaleString('pt-BR')],
+            ['Chefes derrotados', s.bossKills], ['Mini-chefes + chefes', s.bosses], ['Rainha derrotada', s.queenKills], ['Partidas co-op', s.coopRuns],
+            ['Aliados revividos', s.revives], ['Habilidades usadas', s.abilities], ['Esquivas', s.dodges], ['Cartas escolhidas', s.cards],
+            ['Tempo jogado', fmtTime(s.minutes * 60)], ['Ossinhos ganhos', s.bonesTotal.toLocaleString('pt-BR')], ['Dano causado', Math.round(s.dmgDealt).toLocaleString('pt-BR')],
+            ['Cachorro favorito', fav ? DOG_MAP[fav[0]]?.name : '—']].map(([l, v]) => <div key={l} className="stat-box frame-mini"><span>{l}</span><b>{v}</b></div>)}
+          <div className="stat-box frame-mini wide2"><span>Melhor onda por mapa</span>{MAPS.map(m => <div key={m.id} className="kv">{m.name}<b>{s.bestWaveByMap[m.id] || 0}</b></div>)}</div>
+        </div>
+      )}
+      {tab === 'bestiario' && (
+        <div className="grid bestiary">
+          {[...CATS, ...BOSSES].map(c => {
+            const k = s.killsByType[c.id] || 0;
+            const art = catArt(c.id).id;
+            return (
+              <div key={c.id} className={`tile ${k ? '' : 'locked'}`}>
+                <Portrait id={art} size={58} />
+                <div className="tile-name">{c.name}</div>
+                <div className="price-sm">{k} derrotados</div>
+                {k > 0 && c.desc && <div className="tip">{c.desc}</div>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {tab === 'rank' && (
+        <div className="board">
+          {!board ? <div className="note">Carregando...</div> : board.length === 0 ? <div className="note">Nenhuma partida registrada ainda (ou servidor indisponível).</div> : (
+            <table><thead><tr><th>#</th><th>Jogador</th><th>Onda</th><th>Pontos</th><th>Cachorro</th></tr></thead>
+              <tbody>{board.map((r, i) => <tr key={i}><td>{i + 1}</td><td>{r.name}</td><td>{r.wave}</td><td>{r.score.toLocaleString('pt-BR')}</td><td>{DOG_MAP[r.dog]?.name || r.dog}</td></tr>)}</tbody></table>
+          )}
+        </div>
+      )}
+    </Frame>
+  );
+}
+
+// ------------------------------------------------------------ MULTIPLAYER
+function Multiplayer() {
+  const net = useStore(netState);
+  const p = useStore(profile);
+  const [code, setCode] = useState('');
+  useEffect(() => { connect(); }, []);
+  const room = net.room;
+  if (net.status !== 'online') {
+    return (
+      <Frame title="PORTAL ONLINE — MULTIPLAYER" onClose={close}>
+        <div className="mp-center">
+          <p>{net.status === 'connecting' ? 'Conectando ao servidor...' : 'Sem conexão com o servidor multiplayer.'}</p>
+          {net.error && <p className="err">{net.error}</p>}
+          <Btn onClick={connect}>TENTAR NOVAMENTE</Btn>
+          <p className="note">{net.mode === 'p2p' ? 'O co-op usa conexão direta entre navegadores. Verifique sua internet.' : 'Para jogar com um amigo pela internet, os dois precisam abrir o jogo pelo mesmo servidor (ex.: http://IP-DO-SERVIDOR:3000).'}</p>
+        </div>
+      </Frame>
+    );
+  }
+  if (!room) {
+    return (
+      <Frame title="PORTAL ONLINE — MULTIPLAYER" onClose={close}>
+        <div className="mp-center">
+          <p>Jogue em dupla (até 4 cães!) contra as mesmas hordas de gatos. A dificuldade aumenta com o número de jogadores.</p>
+          {net.mode === 'p2p' && <p className="note">Neste site o co-op é direto entre navegadores: quem cria a sala hospeda a partida — mantenha a aba do jogo aberta e em primeiro plano.</p>}
+          <Btn onClick={createRoom}>CRIAR SALA</Btn>
+          <div className="join-row">
+            <input value={code} maxLength={5} placeholder="CÓDIGO" onChange={e => setCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))} onKeyDown={e => { if (e.key === 'Enter' && code.length === 5) joinRoom(code); }} />
+            <Btn color="blue" disabled={code.length !== 5} onClick={() => joinRoom(code)}>ENTRAR NA SALA</Btn>
+          </div>
+          <div className="ping-line">Sua conexão: <b style={{ color: net.ping < 80 ? '#60ff80' : net.ping < 160 ? '#ffd040' : '#ff6060' }}>{net.ping} ms</b></div>
+        </div>
+      </Frame>
+    );
+  }
+  const me = room.players.find(x => x.id === net.id);
+  const host = room.hostId === net.id;
+  const allReady = room.players.every(x => x.id === room.hostId || x.ready || !x.connected);
+  return (
+    <Frame title={`SALA ${room.code}`} onClose={close} wide>
+      <div className="room">
+        <div className="room-code frame-mini">
+          <span>Código da sala</span><b>{room.code}</b>
+          <Btn small color="blue" onClick={() => { navigator.clipboard?.writeText(room.code); toast('Código copiado! Mande para o seu amigo.'); }}>COPIAR</Btn>
+          <div className="note">Seu amigo deve abrir o jogo, ir ao Portal Online e digitar este código.</div>
+        </div>
+        <div className="room-players">
+          {room.players.map(x => (
+            <div key={x.id} className={`room-player frame-mini ${x.ready || x.id === room.hostId ? 'ready' : ''}`}>
+              <Portrait id={x.loadout.dogId} size={64} />
+              <div className="rp-info">
+                <b>{x.name}{x.id === room.hostId ? ' 👑' : ''}{x.id === net.id ? ' (você)' : ''}</b>
+                <div>{DOG_MAP[x.loadout.dogId]?.name} • {WEAPON_MAP[x.loadout.weaponId]?.name} {'★'.repeat(x.loadout.weaponLevel)}</div>
+                <div className="rp-status">{!x.connected ? <span style={{ color: '#ff6060' }}>DESCONECTADO</span> : x.id === room.hostId ? <span style={{ color: '#ffd040' }}>ANFITRIÃO</span> : x.ready ? <span style={{ color: '#60ff80' }}>PRONTO</span> : <span style={{ color: '#aaa' }}>ESCOLHENDO...</span>}
+                  <span className="ping-sm" style={{ color: x.ping < 80 ? '#60ff80' : x.ping < 160 ? '#ffd040' : '#ff6060' }}> ● {x.ping}ms</span></div>
+              </div>
+              <WeaponIcon id={x.loadout.weaponId} size={46} />
+            </div>
+          ))}
+          {Array.from({ length: room.max - room.players.length }, (_, i) => <div key={'e' + i} className="room-player frame-mini empty">Aguardando jogador...</div>)}
+        </div>
+        <div className="room-side">
+          <div className="note">Troque de cachorro e arma no Canil e no Arsenal — sua escolha aparece aqui automaticamente. Você pode andar pelo lobby com os outros jogadores.</div>
+          <div className="room-map">
+            <b>Mapa:</b>
+            {host ? (
+              <select value={room.mapId} onChange={e => setRoomMap(e.target.value, room.eventId)}>
+                {MAPS.map(m => <option key={m.id} value={m.id} disabled={!mapUnlocked(m.id)}>{m.name}{mapUnlocked(m.id) ? '' : ' (bloqueado)'}</option>)}
+              </select>
+            ) : <span>{MAPS.find(m => m.id === room.mapId)?.name}</span>}
+          </div>
+          {host && <label className="check"><input type="checkbox" checked={!!room.eventId} onChange={e => setRoomMap(room.mapId, e.target.checked ? eventState().ev.id : null)} /> Jogar o evento da semana ({eventState().ev.name})</label>}
+          {!host && room.eventId && <div className="note" style={{ color: '#ff80c0' }}>Evento ativo: {EVENTS.find(e => e.id === room.eventId)?.name}</div>}
+          <div className="room-buttons">
+            {!host && <Btn color={me?.ready ? 'gray' : 'green'} onClick={() => setReady(!me?.ready)}>{me?.ready ? 'CANCELAR PRONTO' : 'ESTOU PRONTO!'}</Btn>}
+            {host && <Btn disabled={!allReady} onClick={startRoom}>{allReady ? 'INICIAR PARTIDA' : 'AGUARDANDO TODOS FICAREM PRONTOS'}</Btn>}
+            <Btn color="red" onClick={leaveRoom}>SAIR DA SALA</Btn>
+          </div>
+          {room.players.length === 1 && host && <div className="note">Você pode iniciar sozinho também, mas é mais divertido com um amigo!</div>}
+        </div>
+      </div>
+      {void p}
+    </Frame>
+  );
+}
+
+// ------------------------------------------------------------ EVENTOS
+function Events({ engine }) {
+  useStore(profile);
+  const s = eventState();
+  const ms = 7 * 86400000 - (Date.now() % (7 * 86400000));
+  return (
+    <Frame title="ÁREA DE EVENTOS" onClose={close}>
+      <div className="event">
+        <Icon name="star" size={64} />
+        <h2>{s.ev.name}</h2>
+        <p>{s.ev.desc}</p>
+        <div className="note">Termina em {Math.floor(ms / 86400000)}d {Math.floor(ms / 3600000) % 24}h. Objetivo: alcançar a onda {s.ev.goalWave} no evento.</div>
+        <Bar value={s.best} max={s.ev.goalWave} color="#ff80c0" h={14} label={`Melhor: onda ${s.best} / ${s.ev.goalWave}`} />
+        <div className="buy-row">
+          <Btn onClick={() => { ui.set({ menu: 'play', playEvent: true }); }}>JOGAR O EVENTO (SOLO)</Btn>
+          <Btn color="green" disabled={s.claimed || s.best < s.ev.goalWave} onClick={() => buyFx(claimEvent())}>{s.claimed ? 'RECOMPENSA RESGATADA' : <>RESGATAR <Bones n={s.ev.reward} /></>}</Btn>
+        </div>
+        <div className="note">No co-op, o anfitrião pode ativar o evento na sala do Portal Online.</div>
+        <h3>Próximos eventos</h3>
+        <div className="next-events">{EVENTS.filter(e => e.id !== s.ev.id).map(e => <span key={e.id}>{e.name}</span>)}</div>
+      </div>
+      {void engine}
+    </Frame>
+  );
+}
+
+// ------------------------------------------------------------ SALÃO (personalização)
+function Salon() {
+  const p = useStore(profile);
+  const d = DOG_MAP[p.dog];
+  return (
+    <Frame title="SALÃO DE BELEZA CANINO" onClose={close} wide>
+      <div className="split">
+        <div className="detail" style={{ textAlign: 'center' }}>
+          <div className="preview-dog">
+            <img src={frameURL(p.dog, 'idle', 0, 200) || frameURL(p.dog, 'run', 0, 200)} alt="" style={{ height: 150 }} />
+            {p.hat !== 'none' && <img className="px preview-hat" src={hatURL(p.hat, 8)} alt="" />}
+          </div>
+          <h2>{d.name}</h2>
+        </div>
+        <div className="detail">
+          <h3>Chapéu</h3>
+          <div className="grid hats small">
+            {HATS.map(h => (
+              <button key={h.id} className={`tile ${p.hat === h.id ? 'sel' : ''} ${p.hats.includes(h.id) ? '' : 'locked'}`} onClick={() => { const ok = buyHat(h.id); buyFx(ok); if (ok) pushLoadout(); }}>
+                {h.id !== 'none' ? <img className="px" src={hatURL(h.id, 5)} alt="" /> : <span>—</span>}
+                <div className="tile-name">{h.name}</div>
+                {!p.hats.includes(h.id) && <div className="price-sm"><Bones n={h.price} /></div>}
+              </button>
+            ))}
+          </div>
+          <h3>Cor da coleira</h3>
+          <div className="colors">{COLLARS.map(c => <button key={c} className={`color ${p.collar === c ? 'sel' : ''}`} style={{ background: c }} onClick={() => { update(q => { q.collar = c; }); pushLoadout(); sfx('click'); }} />)}</div>
+          <div className="note">Pelagens alternativas de cada raça ficam no Canil. Os cosméticos aparecem para os seus amigos no co-op.</div>
+        </div>
+      </div>
+    </Frame>
+  );
+}
+
+// ------------------------------------------------------------ JOGAR (seleção de mapa)
+function PlayMenu({ engine }) {
+  const p = useStore(profile);
+  const fromEvent = useStore(ui, s => s.playEvent);
+  const [mapId, setMapId] = useState(MAPS.filter(m => mapUnlocked(m.id)).slice(-1)[0]?.id || 'park');
+  const [ev, setEv] = useState(!!fromEvent);
+  const s = eventState();
+  return (
+    <Frame title="ESCOLHA A ARENA" onClose={() => ui.set({ menu: null, playEvent: false })} wide>
+      <div className="maps">
+        {MAPS.map(m => {
+          const un = mapUnlocked(m.id);
+          return (
+            <button key={m.id} className={`map-card frame-mini ${mapId === m.id ? 'sel' : ''} ${un ? '' : 'locked'}`} onClick={() => { if (un) { setMapId(m.id); sfx('click'); } else sfx('error'); }}>
+              <div className={`map-thumb t-${m.layout}`} />
+              <h3>{m.name}</h3>
+              <p>{m.desc}</p>
+              <div className="note">{m.hazard}</div>
+              {un ? <div className="kv">Recorde<b>onda {p.stats.bestWaveByMap[m.id] || 0}</b></div> : <div className="kv locked-txt">Alcance a onda {m.unlockWave} ou compre na Loja</div>}
+            </button>
+          );
+        })}
+      </div>
+      <div className="play-row">
+        <div className="loadout-sum frame-mini">
+          <Portrait id={p.dog} size={48} /><b>{DOG_MAP[p.dog].name}</b>
+          <WeaponIcon id={p.weapon} size={42} /><b>{WEAPON_MAP[p.weapon].name} {'★'.repeat(p.weapons[p.weapon] || 1)}</b>
+        </div>
+        <label className="check"><input type="checkbox" checked={ev} onChange={e => setEv(e.target.checked)} /> Evento da semana: {s.ev.name}</label>
+        <Btn onClick={() => { ui.set({ menu: null, playEvent: false }); engine.startSolo(mapId, ev ? s.ev.id : null); }}>JOGAR!</Btn>
+      </div>
+    </Frame>
+  );
+}
+
+// ------------------------------------------------------------ CONFIGURAÇÕES
+function Settings({ engine }) {
+  const p = useStore(profile);
+  const s = p.settings;
+  return (
+    <Frame title="CONFIGURAÇÕES" onClose={close}>
+      <div className="pause">
+        <AccountPanel engine={engine} />
+        <VolumeSliders settings={s} />
+        <FireModePicker value={s.fireMode} />
+        {[['autoAim', 'Mira automática no gato mais próximo'], ['shake', 'Tremor de tela'], ['lights', 'Iluminação dinâmica'], ['showNames', 'Mostrar nomes dos aliados']].map(([k, l]) => (
+          <label key={k} className="check"><input type="checkbox" checked={!!s[k]} onChange={e => setSetting(k, e.target.checked)} /> {l}</label>
+        ))}
+        <div className="note">Seu progresso é salvo automaticamente neste navegador (ID: {p.id.slice(0, 8)}).</div>
+      </div>
+    </Frame>
+  );
+}
