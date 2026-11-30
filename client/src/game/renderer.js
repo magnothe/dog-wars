@@ -511,6 +511,51 @@ export class Renderer {
       if (Math.random() < 0.55) this.part({ x: p.x, y: p.y, vx: -vx * 0.12, vy: -8, life: 0.38, color: '#e6d6b8', size: 2.4, shape: 'c' });
     }
 
+    // Arma segurada pela patinha da frente (empunhadura presa na pata, tamanho proporcional ao cachorro).
+    // Mirando para cima ela fica atrás do corpo, para não tampar o pet.
+    let gunBehind = false, drawGun = () => {};
+    if (!p.down && !p.dead && p.dashT <= 0 && p.vortexT <= 0) {
+      const wf = weaponFrame(p.weaponId, p.wl || p.weaponLevel || 1, (p.ev || p.evolved || []).includes(p.weaponId));
+      if (wf) {
+        const wantGunAim = (!p.firing && !recentShot && moving)
+          ? Math.atan2(vy * 0.85, Math.abs(vx) < 8 ? targetDir * 24 : vx)
+          : (p.aim || 0);
+        if (st.gunAim === undefined || p.firing || recentShot) st.gunAim = wantGunAim;
+        else { const da = ((wantGunAim - st.gunAim + Math.PI * 3) % TAU) - Math.PI; st.gunAim += da * (1 - Math.exp(-dt * 20)); }
+        const drawAim = st.gunAim + (p.dodgeT > 0 ? dodgeRoll * targetDir : 0);
+        gunBehind = Math.sin(drawAim) < -0.45;
+        // comprimento: ~60% do original, nunca maior que 75% do corpo do cachorro
+        const baseS = weaponScale(p.weaponId, wf);
+        const len = Math.min(wf.w * baseS * 0.62, fw * 0.75);
+        const gs = len / wf.w;
+        const gw = wf.w * gs, gh = wf.h * gs;
+        const kick = recentShot ? 1.1 : 0;
+        // patinha da frente: na frente e embaixo do peito
+        const px0 = x + targetDir * fw * 0.2, py0 = y - bob - fh * 0.3;
+        const hx = Math.round(px0 * this.zoom) / this.zoom, hy = Math.round(py0 * this.zoom) / this.zoom;
+        const paw = this.pawColor(id);
+        drawGun = () => {
+          ctx.save();
+          ctx.globalAlpha = 1;
+          ctx.translate(hx, hy);
+          ctx.rotate(drawAim);
+          if (Math.cos(drawAim) < 0) ctx.scale(1, -1);
+          // empunhadura (~28% do comprimento, parte de baixo) fica exatamente na pata
+          ctx.drawImage(wf.img, wf.sx, wf.sy, wf.w, wf.h, -gw * 0.28 - kick, -gh * 0.6, gw, gh);
+          if (p.weaponId === 'dual_pistols') ctx.drawImage(wf.img, wf.sx, wf.sy, wf.w, wf.h, -gw * 0.28 - kick - 1, -gh * 0.6 + 2.5, gw, gh);
+          // patinha segurando
+          ctx.fillStyle = '#120a18';
+          ctx.beginPath(); ctx.ellipse(-kick, 0.2, 2.1, 1.75, 0, 0, TAU); ctx.fill();
+          ctx.fillStyle = paw;
+          ctx.beginPath(); ctx.ellipse(-kick, 0.2, 1.55, 1.25, 0, 0, TAU); ctx.fill();
+          ctx.fillStyle = 'rgba(255,255,255,0.35)';
+          ctx.fillRect(-kick - 0.9, -0.6, 0.8, 0.5);
+          ctx.restore();
+        };
+      }
+    }
+    if (gunBehind) drawGun();
+
     // Desenho unificado (corpo + flash + coleira + chapéu giram juntos com W/S/A/D e cambalhota!)
     const pivotY = fh * 0.45;
     const flipMag = targetDir * (1 + Math.sin(st.turnHop * Math.PI) * 0.08);
@@ -565,33 +610,7 @@ export class Renderer {
     }
     ctx.restore();
     ctx.globalAlpha = 1;
-    // arma girando com a mira (ou acompanhando a direção da corrida quando não está atirando)
-    if (!p.down && !p.dead && p.dashT <= 0 && p.vortexT <= 0) {
-      const wf = weaponFrame(p.weaponId, p.wl || p.weaponLevel || 1, (p.ev || p.evolved || []).includes(p.weaponId));
-      if (wf) {
-        const wantGunAim = (!p.firing && !recentShot && moving)
-          ? Math.atan2(vy * 0.85, Math.abs(vx) < 8 ? targetDir * 24 : vx)
-          : (p.aim || 0);
-        if (st.gunAim === undefined || p.firing || recentShot) {
-          st.gunAim = wantGunAim;
-        } else {
-          let da = ((wantGunAim - st.gunAim + Math.PI * 3) % TAU) - Math.PI;
-          st.gunAim += da * (1 - Math.exp(-dt * 20));
-        }
-        const drawAim = st.gunAim + (p.dodgeT > 0 ? dodgeRoll * targetDir : 0);
-        const s = weaponScale(p.weaponId, wf);
-        const kick = recentShot ? 1.5 : 0;
-        const hx = Math.round((x + (flip ? -2 : 2)) * this.zoom) / this.zoom, hy = Math.round((y - fh * 0.42 - bob) * this.zoom) / this.zoom;
-        ctx.save();
-        ctx.globalAlpha = 1;
-        ctx.translate(hx, hy);
-        ctx.rotate(drawAim);
-        if (Math.cos(drawAim) < 0) ctx.scale(1, -1);
-        ctx.drawImage(wf.img, wf.sx, wf.sy, wf.w, wf.h, 3 - kick, -wf.h * s * 0.55, wf.w * s, wf.h * s);
-        if (p.weaponId === 'dual_pistols') ctx.drawImage(wf.img, wf.sx, wf.sy, wf.w, wf.h, 1 - kick, -wf.h * s * 0.55 + 4, wf.w * s, wf.h * s);
-        ctx.restore();
-      }
-    }
+    if (!gunBehind) drawGun();
     // efeitos de habilidade sobre o cachorro
     if (p.shieldT > 0 || p.shield) {
       const sf = frame('saint_bernard', 'fx_shield', 0);
@@ -701,6 +720,29 @@ export class Renderer {
       ctx.fillStyle = '#120a18'; ctx.fillRect(x - w / 2 - 0.5, top - 3, w + 1, 2.5);
       ctx.fillStyle = e.elite ? '#ffd040' : pct > 0.5 ? '#ff5a5a' : '#ff8a30'; ctx.fillRect(x - w / 2, top - 2.5, w * pct, 1.5);
     }
+  }
+
+  // Cor do pelo de cada raça: mediana dos pixels médios (sem contorno escuro nem brilho) do sprite de corrida.
+  pawColor(dogId) {
+    if (!this._pawColors) this._pawColors = new Map();
+    let c = this._pawColors.get(dogId);
+    if (c) return c;
+    c = '#b07040';
+    const cv = frameCanvas(dogId, 'run', 0) || frameCanvas(dogId, 'idle', 0);
+    if (cv) {
+      try {
+        const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+        const px = [];
+        for (let i = 0; i < d.length; i += 16) {
+          if (d[i + 3] < 200) continue;
+          const lum = d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11;
+          if (lum > 55 && lum < 235) px.push([lum, d[i], d[i + 1], d[i + 2]]);
+        }
+        if (px.length) { px.sort((a, b) => a[0] - b[0]); const m = px[Math.floor(px.length / 2)]; c = `rgb(${m[1]},${m[2]},${m[3]})`; }
+      } catch { /* canvas protegido: usa cor padrão */ }
+    }
+    this._pawColors.set(dogId, c);
+    return c;
   }
 
   drawCorpse(ctx, c, dt) {
@@ -870,9 +912,32 @@ export class Renderer {
         break;
       }
       case 'fart': {
+        // translúcida, do tamanho da área de dano, com entrada/saída suaves e tufinhos flutuando
+        const fadeIn = Math.min(1, prog / 0.08), fadeOut = Math.min(1, (1 - prog) / 0.35);
+        const a = fadeIn * fadeOut;
+        const nuke = (z.pull || 0) > 0;
+        // marca no chão = área que machuca
+        ctx.fillStyle = nuke ? `rgba(140,255,60,${0.16 * a})` : `rgba(150,200,60,${0.14 * a})`;
+        ctx.beginPath(); ctx.ellipse(z.x, z.y, z.r, z.r * 0.62, 0, 0, TAU); ctx.fill();
+        ctx.strokeStyle = `rgba(170,255,90,${0.35 * a})`; ctx.lineWidth = 0.8;
+        ctx.setLineDash([2, 2]); ctx.beginPath(); ctx.ellipse(z.x, z.y, z.r, z.r * 0.62, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
         const n = count('fx2', 'fart');
-        const f = frame('fx2', 'fart', Math.floor(time * 5 + z.id) % Math.max(1, n));
-        if (f) { ctx.globalAlpha = Math.min(0.85, (1 - prog) * 2); const s = (z.r * 2.3) / f.w; ctx.drawImage(f.img, f.sx, f.sy, f.w, f.h, z.x - f.w * s / 2, z.y - f.h * s * 0.6, f.w * s, f.h * s); ctx.globalAlpha = 1; }
+        if (n) {
+          const puffs = nuke ? 4 : 3;
+          for (let i = 0; i < puffs; i++) {
+            const f = frame('fx2', 'fart', (Math.floor(time * 4 + z.id + i * 2)) % n);
+            if (!f) continue;
+            const ang = time * (0.6 + i * 0.15) + i * (TAU / puffs) + z.id;
+            const dist = i === 0 ? 0 : z.r * 0.42;
+            const size = z.r * (i === 0 ? 1.25 : 0.72) * (1 + Math.sin(time * 3 + i) * 0.06);
+            const sc = size / f.w;
+            ctx.globalAlpha = a * (i === 0 ? 0.42 : 0.34);
+            ctx.drawImage(f.img, f.sx, f.sy, f.w, f.h,
+              z.x + Math.cos(ang) * dist - f.w * sc / 2, z.y + Math.sin(ang) * dist * 0.6 - f.h * sc * 0.65 - prog * 4, f.w * sc, f.h * sc);
+          }
+          ctx.globalAlpha = 1;
+        }
+        if (Math.random() < 0.25 * a) this.part({ x: z.x + (Math.random() - 0.5) * z.r * 1.4, y: z.y + (Math.random() - 0.5) * z.r * 0.8, vy: -12, life: 0.6, color: nuke ? '#b8ff60' : '#a8d850', size: 1.4, shape: 'c' });
         break;
       }
       case 'cheese': {
