@@ -32,6 +32,8 @@ export class Engine {
     this.input.onKey = (k) => this.onKey(k);
     this.input.onWorldTap = (sx, sy) => this.onWorldTap(sx, sy);
     addEventListener('resize', () => this.renderer.resize());
+    addEventListener('orientationchange', () => setTimeout(() => this.renderer.resize(), 120));
+    window.visualViewport?.addEventListener('resize', () => this.renderer.resize());
     this.applySettings();
     profile.subscribe(() => this.applySettings());
     on('start', msg => this.startOnline(msg));

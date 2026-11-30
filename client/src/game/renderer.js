@@ -33,11 +33,14 @@ export class Renderer {
   }
 
   resize() {
-    const w = window.innerWidth, h = window.innerHeight;
+    const vv = window.visualViewport;
+    const w = Math.round(vv ? vv.width : window.innerWidth);
+    const h = Math.round(vv ? vv.height : window.innerHeight);
     this.canvas.width = w; this.canvas.height = h;
     this.vw = w; this.vh = h;
-    this.zoom = Math.max(1.6, Math.min(4.2, h / 290));
-    this.lightCanvas.width = Math.ceil(w / 4); this.lightCanvas.height = Math.ceil(h / 4);
+    this.zoom = Math.max(1.2, Math.min(4.2, Math.min(h / 285, w / 350)));
+    this.lightCanvas.width = Math.max(1, Math.ceil(w / 4));
+    this.lightCanvas.height = Math.max(1, Math.ceil(h / 4));
   }
 
   screenToWorld(sx, sy) { return { x: this.cam.x + sx / this.zoom, y: this.cam.y + sy / this.zoom }; }

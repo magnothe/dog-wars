@@ -24,7 +24,9 @@ export class Input {
     this.onKey = null;
     this.onWorldTap = null;
 
+    let lastTouchTime = 0;
     const markTouch = () => {
+      lastTouchTime = performance.now();
       if (!this.isTouch) {
         this.isTouch = true;
         touchStore.set({ detected: true });
@@ -55,22 +57,24 @@ export class Input {
     addEventListener('touchstart', () => markTouch(), { passive: true });
 
     canvas.addEventListener('pointermove', e => {
-      if (e.pointerType === 'touch') return;
+      if (e.pointerType === 'touch' || e.pointerType === 'pen') { markTouch(); return; }
+      if (performance.now() - lastTouchTime < 1500) return;
       this.isTouch = false;
       this.mouse.x = e.clientX;
       this.mouse.y = e.clientY;
     });
     addEventListener('mousemove', e => {
-      if (this.isTouch) return;
+      if (this.isTouch || performance.now() - lastTouchTime < 1500) return;
       this.mouse.x = e.clientX;
       this.mouse.y = e.clientY;
     });
     canvas.addEventListener('pointerdown', e => {
-      if (e.pointerType === 'touch') {
+      if (e.pointerType === 'touch' || e.pointerType === 'pen') {
         markTouch();
         if (this.onWorldTap) this.onWorldTap(e.clientX, e.clientY);
         return;
       }
+      if (performance.now() - lastTouchTime < 1500) return;
       this.mouse.x = e.clientX;
       this.mouse.y = e.clientY;
       if (e.button === 0) this.mouse.down = true;
