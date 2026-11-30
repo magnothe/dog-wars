@@ -1,0 +1,14 @@
+{
+  "name": "DOG WARS: A Revolta dos Gatos",
+  "short_name": "DOG WARS",
+  "description": "Sobreviva às hordas felinas, desbloqueie raças e armas absurdas — sozinho ou com amigos online.",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#120a1c",
+  "theme_color": "#1b1028",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
