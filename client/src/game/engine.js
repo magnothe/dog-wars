@@ -5,17 +5,17 @@ import { MapView, buildHubMap, HUB_BUILDINGS, drawLaunchPad } from './mapRender.
 import { drawText } from './pixel.js';
 import { initAudio, playMusic, sfx, setVolumes } from './audio.js';
 import { World } from '../../../shared/sim/world.js';
-import { generateMap, pointBlocked } from '../../../shared/sim/mapgen.js';
+import { generateMap, pointBlocked, collideCircle } from '../../../shared/sim/mapgen.js';
 import { newPlayer, computeStats, movePlayer, tickPlayerTimers, tryDodge } from '../../../shared/sim/player.js';
 import { freshMods } from '../../../shared/data/upgrades.js';
 import { MAP_MAP } from '../../../shared/data/maps.js';
 import { DOG_MAP } from '../../../shared/data/dogs.js';
-import { WEAPON_MAP } from '../../../shared/data/weapons.js';
+import { WEAPON_MAP, weaponStats } from '../../../shared/data/weapons.js';
 import { BOSS_MAP } from '../../../shared/data/cats.js';
 import { EVENTS } from '../../../shared/data/meta.js';
 import { readEnemies, readProjectiles, readPickups, readZones, readAllies, PHASES } from '../../../shared/sim/snapshot.js';
 import { ui, toast, banner } from '../state/store.js';
-import { profile, loadout, applyRun, setSetting } from '../state/profile.js';
+import { profile, loadout, applyRun, setSetting, pendingClaims } from '../state/profile.js';
 import { netState, on, send, netMode } from './net.js';
 
 const STEP = 1 / 60;
@@ -183,7 +183,7 @@ class TitleScene {
     this.t += dt;
     const t = this.t;
     const vw = r.vw / r.zoom, vh = r.vh / r.zoom;
-    this.cam.x = 420 + Math.sin(t * 0.04) * 120; this.cam.y = 360 + Math.sin(t * 0.03) * 40;
+    this.cam.x = 320 + Math.sin(t * 0.04) * 85; this.cam.y = 260 + Math.sin(t * 0.03) * 30;
     r.follow(this.cam, this.map, dt);
     const L = vw + 420, x0 = r.cam.x - 200;
     const laneY = r.cam.y + vh * 0.62;
@@ -214,7 +214,22 @@ class TitleScene {
   }
 }
 
-// ======================================================================= LOBBY
+// ======================================================================= LOBBY (Vila Canina animada + treino)
+const HUB_NPCS = [
+  { id: 'npc1', dogId: 'golden', name: 'Bolinha', hat: 'bandana', collar: '#3070e0', weaponId: 'tennis_launcher', x: 185, y: 125 },
+  { id: 'npc2', dogId: 'husky', name: 'Thor', hat: 'glasses', collar: '#30c050', weaponId: 'shotgun', x: 430, y: 125 },
+  { id: 'npc3', dogId: 'poodle', name: 'Mel', hat: 'party', collar: '#ff80c0', weaponId: 'bubble_gun', x: 495, y: 360 },
+  { id: 'npc4', dogId: 'bulldog', name: 'Brutus', hat: 'viking', collar: '#e03030', weaponId: 'minigun', x: 110, y: 360 },
+  { id: 'npc5', dogId: 'chihuahua', name: 'Pipoca', hat: 'cowboy', collar: '#f0c020', weaponId: 'dual_pistols', x: 255, y: 175 },
+  { id: 'npc6', dogId: 'border_collie', name: 'Luna', hat: 'crown', collar: '#c040e0', weaponId: 'assault_rifle', x: 370, y: 230 },
+];
+const HUB_CHAT = ['AU AU!', 'Bora caçar gatos!', 'Passou no Arsenal?', 'Miau aqui não!', 'Ossinhos!!', 'Testa a arma no alvo!', 'Pronto pra onda!'];
+const HUB_SPOTS = [
+  { x: 78, y: 122 }, { x: 192, y: 122 }, { x: 310, y: 122 }, { x: 428, y: 122 }, { x: 540, y: 122 },
+  { x: 255, y: 192 }, { x: 365, y: 192 }, { x: 310, y: 242 },
+  { x: 96, y: 364 }, { x: 216, y: 364 }, { x: 402, y: 364 }, { x: 522, y: 364 },
+];
+
 class HubScene {
   constructor(engine) {
     this.kind = 'hub';
@@ -225,10 +240,28 @@ class HubScene {
     this.me = newPlayer('me', lo);
     this.me.mods = freshMods();
     computeStats(this.me);
-    this.me.speed = 95;
+    this.me.speed = 102;
     this.me.x = this.map.playerSpawn.x; this.me.y = this.map.playerSpawn.y;
     this.others = new Map();
     this.sendT = 0;
+    this.fireCd = 0;
+    this.shots = [];
+    this.shotId = 1;
+    // Bonecos de treino felinos na praça para testar armas e alcance!
+    this.dummies = [
+      { id: 801, type: 'malhado', label: 'ALVO', x: 98, y: 196, homeX: 98, homeY: 196, facing: 1, state: 'idle', hp: 500, maxHp: 500, r: 9, flashT: 0, kx: 0, ky: 0 },
+      { id: 802, type: 'persa', label: 'ALVO', x: 522, y: 196, homeX: 522, homeY: 196, facing: -1, state: 'idle', hp: 500, maxHp: 500, r: 10, flashT: 0, kx: 0, ky: 0 },
+    ];
+    // Cães recrutas passeando pela vila
+    this.npcs = HUB_NPCS.map((n, i) => {
+      const target = HUB_SPOTS[(i * 2 + 1) % HUB_SPOTS.length];
+      return {
+        ...n, r: 7, skin: 0, wl: 1 + (i % 3), facing: i % 2 ? -1 : 1, moving: true,
+        aim: 0, buffs: {}, hp: 100, maxHp: 100, vx: 0, vy: 0,
+        tx: target.x, ty: target.y, waitT: i * 0.45, chatCd: 2 + i * 1.8,
+      };
+    });
+    engine.renderer.corpses = []; engine.renderer.fx = []; engine.renderer.particles = [];
     engine.renderer.follow(this.me, this.map, 0, true);
     this.unsub = profile.subscribe(() => this.refreshLook());
   }
@@ -236,12 +269,138 @@ class HubScene {
   refreshLook() {
     const lo = loadout();
     Object.assign(this.me, { dogId: lo.dogId, skin: lo.skin, hat: lo.hat, collar: lo.collar, weaponId: lo.weaponId, wl: lo.weaponLevel });
+    computeStats(this.me);
+    this.me.speed = 102;
   }
 
   onHub(msg) {
     const o = this.others.get(msg.id) || { x: msg.x, y: msg.y };
     o.tx = msg.x; o.ty = msg.y; o.facing = msg.f; o.moving = msg.m;
     this.others.set(msg.id, o);
+  }
+
+  firePractice() {
+    const { me, engine } = this;
+    const w = weaponStats(me.weaponId, me.wl || 1, false);
+    const count = w.count || 1;
+    const range = w.range * (me.rangeMul || 1);
+    for (let i = 0; i < count; i++) {
+      let a = me.aim;
+      if (count > 1) a += (Math.random() - 0.5) * (w.spread || 0.2) * 2;
+      else a += (Math.random() - 0.5) * (w.spread || 0) * 2;
+      const sp = w.speed * (0.95 + Math.random() * 0.1);
+      this.shots.push({
+        id: this.shotId++, owner: 'p', kind: w.kind,
+        x: me.x + Math.cos(me.aim) * 10, y: me.y - 3 + Math.sin(me.aim) * 10,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        dmg: w.dmg, life: range / w.speed, maxLife: range / w.speed,
+        r: 3 * (w.size || 1), pierce: w.pierce || 0, explode: w.explode || null,
+        boomerang: !!w.boomerang, returning: false, hitSet: new Set(), rar: w.rarity,
+      });
+    }
+    engine.renderer.onEvent({ type: 'shoot', pid: 'me', w: me.weaponId, x: me.x, y: me.y, a: me.aim, ev: 0 }, { players: [me] }, 'me');
+    return 1 / Math.max(0.5, w.rate);
+  }
+
+  updateNpcsAndPractice(dt) {
+    const { engine, map, me } = this;
+    const r = engine.renderer;
+    // NPCs passeando entre as lojas
+    for (const n of this.npcs) {
+      n.chatCd -= dt;
+      if (n.chatCd <= 0) {
+        n.chatCd = 6 + Math.random() * 9;
+        if (Math.hypot(n.x - me.x, n.y - me.y) < 190 && r.bubbles.length < 4) {
+          r.bubbles.push({ x: n.x, y: n.y - 20, str: HUB_CHAT[Math.floor(Math.random() * HUB_CHAT.length)], t: 1.5 });
+        }
+      }
+      if (n.waitT > 0) {
+        n.waitT -= dt;
+        n.moving = false;
+        if (Math.hypot(me.x - n.x, me.y - n.y) < 48) {
+          n.facing = me.x < n.x ? -1 : 1;
+          n.aim = Math.atan2(me.y - n.y, me.x - n.x);
+        }
+        if (n.waitT <= 0) {
+          const sp = HUB_SPOTS[Math.floor(Math.random() * HUB_SPOTS.length)];
+          n.tx = sp.x + (Math.random() - 0.5) * 26;
+          n.ty = sp.y + (Math.random() - 0.5) * 14;
+        }
+        continue;
+      }
+      const dx = n.tx - n.x, dy = n.ty - n.y, dist = Math.hypot(dx, dy);
+      if (dist < 6) {
+        n.waitT = 1.6 + Math.random() * 2.8;
+        n.moving = false;
+      } else {
+        const sp = 42;
+        n.vx = (dx / dist) * sp; n.vy = (dy / dist) * sp;
+        n.x += n.vx * dt; n.y += n.vy * dt;
+        collideCircle(map, n, n.r);
+        n.moving = true;
+        n.facing = n.vx < -1 ? -1 : n.vx > 1 ? 1 : n.facing;
+        n.aim = Math.atan2(n.vy, n.vx);
+      }
+    }
+
+    // Bonecos de treino (mola de impacto e regeneração)
+    for (const d of this.dummies) {
+      d.flashT = Math.max(0, d.flashT - dt);
+      d.x += (d.homeX - d.x) * Math.min(1, dt * 12) + d.kx * dt;
+      d.y += (d.homeY - d.y) * Math.min(1, dt * 12) + d.ky * dt;
+      d.kx *= Math.pow(0.02, dt); d.ky *= Math.pow(0.02, dt);
+      if (d.hp < d.maxHp && d.flashT <= 0) d.hp = Math.min(d.maxHp, d.hp + dt * 180);
+      d.facing = me.x < d.x ? -1 : 1;
+    }
+
+    // Projéteis de treino no lobby
+    for (const s of this.shots) {
+      s.life -= dt;
+      if (s.boomerang && !s.returning && s.life < s.maxLife * 0.5) { s.returning = true; s.hitSet.clear(); }
+      if (s.returning) {
+        const a = Math.atan2(me.y - 4 - s.y, me.x - s.x);
+        const sp = Math.hypot(s.vx, s.vy);
+        s.vx = Math.cos(a) * sp; s.vy = Math.sin(a) * sp;
+        if (Math.hypot(me.x - s.x, me.y - 4 - s.y) < 10) s.life = 0;
+      }
+      s.x += s.vx * dt; s.y += s.vy * dt;
+      if (pointBlocked(map, s.x, s.y)) {
+        if (s.explode) r.explosion(s.x, s.y, s.explode.r * 0.7, s.explode.color);
+        s.life = 0;
+        continue;
+      }
+      for (const d of this.dummies) {
+        if (s.hitSet.has(d.id)) continue;
+        if (Math.hypot(d.x - s.x, d.y - 4 - s.y) < d.r + s.r + 3) {
+          s.hitSet.add(d.id);
+          const crit = Math.random() < 0.15;
+          const dmg = Math.max(1, Math.round(s.dmg * (crit ? 1.8 : 1)));
+          d.hp = Math.max(25, d.hp - dmg);
+          d.flashT = 0.12;
+          d.kx += Math.sign(s.vx || 1) * 38;
+          r.onEvent({ type: 'hit', x: d.x, y: d.y - 10, v: dmg, c: crit ? 1 : 0 }, { players: [me] }, 'me');
+          if (s.explode) r.explosion(s.x, s.y, s.explode.r * 0.75, s.explode.color);
+          if (Math.random() < 0.14 && r.bubbles.length < 5) {
+            r.bubbles.push({ x: d.x, y: d.y - 20, str: ['MIAU!', 'AI!', 'HSSS!'][Math.floor(Math.random() * 3)], t: 0.75 });
+          }
+          if (s.pierce > 0) s.pierce--; else { s.life = 0; break; }
+        }
+      }
+    }
+    this.shots = this.shots.filter(s => s.life > 0);
+
+    // Partículas mágicas no portal da Arena, Portal Online e vaga-lumes na praça
+    const pad = map.launchPad;
+    if (Math.random() < dt * 12) {
+      const a = Math.random() * Math.PI * 2, rad = Math.random() * pad.r;
+      r.part({ x: pad.x + Math.cos(a) * rad, y: pad.y + Math.sin(a) * rad * 0.6, vx: (Math.random() - 0.5) * 8, vy: -14 - Math.random() * 16, life: 0.9, color: Math.random() < 0.35 ? '#80e8ff' : '#ffe070', size: 1.5, drag: 0.5 });
+    }
+    if (Math.random() < dt * 5) {
+      r.part({ x: 310 + (Math.random() - 0.5) * 54, y: 112, vx: (Math.random() - 0.5) * 10, vy: -12 - Math.random() * 10, life: 0.8, color: '#80e8ff', size: 1.3, drag: 0.5 });
+    }
+    if (Math.random() < dt * 4) {
+      r.part({ x: 40 + Math.random() * (map.w - 80), y: 120 + Math.random() * 240, vx: (Math.random() - 0.5) * 12, vy: -6 - Math.random() * 8, life: 1.4, color: '#c8ff90', size: 1.2, drag: 0.3 });
+    }
   }
 
   frame(dt) {
@@ -252,29 +411,50 @@ class HubScene {
     const mv = busy ? { mx: 0, my: 0 } : inp.move();
     engine.renderer.touchActive = inp.isTouch;
     if (inp.isTouch) {
-      if (Math.hypot(mv.mx, mv.my) > 0.1) me.aim = Math.atan2(mv.my, mv.mx);
+      if (inp.touchAim !== null) me.aim = inp.touchAim;
+      else if (Math.hypot(mv.mx, mv.my) > 0.1) me.aim = Math.atan2(mv.my, mv.mx);
       else me.aim = inp.lastAimAngle || 0;
     } else {
       const mw = engine.renderer.screenToWorld(inp.mouse.x, inp.mouse.y);
       me.aim = Math.atan2(mw.y - (me.y - 6), mw.x - me.x);
-      if (Math.abs(mv.mx) > 0.1) me.aim = mv.mx < 0 ? Math.PI : 0;
     }
     tickPlayerTimers(me, dt);
-    if (!busy && inp.pressed('ShiftLeft')) tryDodge(me, mv);
+    if (!busy && (inp.pressed('ShiftLeft') || inp.pressed('ShiftRight') || inp.pressed('Mouse2'))) {
+      if (tryDodge(me, mv)) sfx('dodge');
+    }
+    if (!busy && inp.pressed('Space')) {
+      sfx('bark');
+      engine.renderer.bubbles.push({ x: me.x, y: me.y - 22, str: 'AU AU!', t: 0.85 });
+    }
     movePlayer(me, mv, dt, map, null);
-    if (me.moving) me.facing = mv.mx < -0.1 ? -1 : mv.mx > 0.1 ? 1 : me.facing;
+    if (!inp.isTouch) me.facing = Math.cos(me.aim) < -0.1 ? -1 : Math.cos(me.aim) > 0.1 ? 1 : me.facing;
+    else if (me.moving) me.facing = mv.mx < -0.1 ? -1 : mv.mx > 0.1 ? 1 : me.facing;
+
+    // disparo livre no lobby (para testar armas/alcance nos alvos!)
+    this.fireCd = Math.max(0, this.fireCd - dt);
+    const wantFire = !busy && (inp.isTouch ? inp.touchFiring : inp.mouse.down);
+    if (wantFire && this.fireCd <= 0) {
+      this.fireCd = this.firePractice();
+    }
+
+    this.updateNpcsAndPractice(dt);
+
     // interação com estabelecimentos
-    let near = null;
-    for (const b of HUB_BUILDINGS) if (b.door && Math.hypot(me.x - b.door.x, me.y - b.door.y) < 34) near = b;
+    let near = null, nearDist = 34;
+    for (const b of HUB_BUILDINGS) {
+      if (!b.door) continue;
+      const d = Math.hypot(me.x - b.door.x, me.y - b.door.y);
+      if (d < nearDist) { nearDist = d; near = b; }
+    }
     const pad = map.launchPad;
     const onPad = Math.hypot(me.x - pad.x, (me.y - pad.y) * 1.4) < pad.r + 6;
-    const prompt = near ? { id: near.id, name: near.name } : onPad ? { id: 'play', name: 'JOGAR (SOLO)' } : null;
+    const prompt = near ? { id: near.id, name: near.name } : onPad ? { id: 'play', name: 'JOGAR (ESCOLHER ARENA)' } : null;
     if ((prompt && prompt.id) !== (st.prompt && st.prompt.id)) ui.set({ prompt });
     if (!busy && prompt && inp.pressed('KeyE')) { ui.set({ menu: prompt.id }); sfx('click'); }
-    // outros jogadores da sala
+    // outros jogadores da sala + recrutas da vila
     const room = netState.get().room;
     const myNet = netState.get().id;
-    const view = { players: [me], zones: [], pickups: [], enemies: [], projectiles: [], allies: [] };
+    const view = { players: [me, ...this.npcs], zones: [], pickups: [], enemies: this.dummies, projectiles: this.shots, allies: [] };
     if (room) {
       for (const p of room.players) {
         if (p.id === myNet) continue;
@@ -292,22 +472,38 @@ class HubScene {
     engine.renderer.follow(me, map, dt, false);
     const time = engine.time;
     const useTouchHint = inp.isTouch;
+    const claims = pendingClaims();
     engine.renderer.draw(view, this.mapView, {
-      dt, time, me, meId: 'me', showNames: true, crosshair: false,
+      dt, time, me, meId: 'me', showNames: true, crosshair: !busy && !inp.isTouch,
       extraFloor: (ctx, t) => drawLaunchPad(ctx, pad, t),
       overlayWorld: (ctx) => {
+        for (const d of this.dummies) {
+          ctx.save(); ctx.translate(d.x, d.y + 12); ctx.scale(0.65, 0.65);
+          drawText(ctx, 'TREINO', 0, 0, '#ffd890', 1, '#120a18', 'center');
+          ctx.restore();
+        }
         for (const b of HUB_BUILDINGS) {
           const hl = near === b;
-          ctx.save(); ctx.translate(b.x + b.w / 2, b.y - 2); ctx.scale(0.9, 0.9);
+          const bob = hl ? Math.sin(time * 7) * 1.8 : Math.sin(time * 2.2 + b.x * 0.05) * 0.6;
+          ctx.save(); ctx.translate(b.x + b.w / 2, b.y - 2 + bob); ctx.scale(0.85, 0.85);
           drawText(ctx, b.name, 0, 0, hl ? '#ffd040' : '#ffffff', 1, '#120a18', 'center');
           ctx.restore();
-          if (hl) { ctx.save(); ctx.translate(b.door.x, b.door.y - 4 + Math.sin(time * 6) * 1.5); ctx.scale(0.8, 0.8); drawText(ctx, useTouchHint ? 'TOQUE P/ ENTRAR' : '[E] ENTRAR', 0, 0, '#ffd040', 1, '#120a18', 'center'); ctx.restore(); }
+          if (b.id === 'missions' && claims > 0) {
+            ctx.save(); ctx.translate(b.x + b.w / 2, b.y - 12 + Math.sin(time * 6) * 2); ctx.scale(0.75, 0.75);
+            drawText(ctx, `! ${claims} PRÊMIO(S)`, 0, 0, '#60ff90', 1, '#120a18', 'center');
+            ctx.restore();
+          }
+          if (hl) {
+            ctx.save(); ctx.translate(b.door.x, b.door.y - 4 + Math.sin(time * 6) * 1.5); ctx.scale(0.8, 0.8);
+            drawText(ctx, useTouchHint ? 'TOQUE P/ ENTRAR' : '[E] ENTRAR', 0, 0, '#ffd040', 1, '#120a18', 'center');
+            ctx.restore();
+          }
         }
-        ctx.save(); ctx.translate(pad.x, pad.y - 30); ctx.scale(0.8, 0.8);
-        drawText(ctx, onPad ? (useTouchHint ? 'TOQUE P/ JOGAR!' : '[E] JOGAR!') : 'ARENA', 0, 0, onPad ? '#ffd040' : '#ffe0a0', 1, '#120a18', 'center');
+        ctx.save(); ctx.translate(pad.x, pad.y - 26 + Math.sin(time * 4) * 1.5); ctx.scale(0.85, 0.85);
+        drawText(ctx, onPad ? (useTouchHint ? 'TOQUE P/ JOGAR!' : '[E] JOGAR!') : '★ ARENA ★', 0, 0, onPad ? '#ffd040' : '#ffe0a0', 1, '#120a18', 'center');
         ctx.restore();
       },
-      ambient: 0,
+      ambient: 0.08,
     });
   }
 }

@@ -29,5 +29,5 @@ export const MAPS = [
 ];
 
 export const MAP_MAP = Object.fromEntries(MAPS.map(m => [m.id, m]));
-export const WORLD_W = 1120;
-export const WORLD_H = 800;
+export const WORLD_W = 800;
+export const WORLD_H = 580;

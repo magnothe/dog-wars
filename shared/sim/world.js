@@ -39,7 +39,7 @@ export class World {
     this.wave = 0;
     this.phase = 'cards'; // cards -> countdown -> combat -> cards ...
     this.phaseT = 0;
-    this.countdown = 3;
+    this.countdown = 1.2;
     this.spawnQueue = [];
     this.waveT = 0;
     this.waveDuration = 0;
@@ -811,7 +811,7 @@ export class World {
     this.phase = 'combat';
     this.emit({ type: 'wave', n: this.wave, boss: !!plan.boss });
     if (plan.boss) {
-      const s = this.farSpawn(160);
+      const s = this.farSpawn(135);
       this.spawnEnemy(plan.boss, s.x, s.y);
     }
     // jogadores mortos voltam no início da onda
@@ -820,7 +820,7 @@ export class World {
     }
   }
 
-  farSpawn(minDist = 140) {
+  farSpawn(minDist = 115) {
     const sp = this.map.spawns;
     for (let i = 0; i < 20; i++) {
       const s = sp[Math.floor(this.rng() * sp.length)];
@@ -840,7 +840,7 @@ export class World {
       if (!waiting || this.phaseT > timeout) {
         if (this.phaseT > timeout) for (const p of this.players) while (p.cards) this.chooseCard(p, 0);
         this.phase = 'countdown';
-        this.countdown = this.wave === 0 ? 3 : 5;
+        this.countdown = this.wave === 0 ? 1.2 : 1.5;
       }
     } else if (this.phase === 'countdown') {
       this.countdown -= dt;

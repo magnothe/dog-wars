@@ -14,11 +14,11 @@ export function generateMap(layout, seed = 1) {
     playerSpawn: { x: WORLD_W / 2, y: WORLD_H / 2 }, roads: [],
   };
   const cx = WORLD_W / 2, cy = WORLD_H / 2;
-  const clearR = 90; // área livre no centro
+  const clearR = 72; // área livre no centro
 
   const overlaps = (x, y, w, h, pad = 6) => {
     if (Math.abs(x + w / 2 - cx) < w / 2 + clearR && Math.abs(y + h / 2 - cy) < h / 2 + clearR) return true;
-    if (x < 24 || y < 24 || x + w > WORLD_W - 24 || y + h > WORLD_H - 24) return true;
+    if (x < 22 || y < 22 || x + w > WORLD_W - 22 || y + h > WORLD_H - 22) return true;
     for (const o of m.obstacles) {
       if (o.t === 'rect') {
         if (x < o.x + o.w + pad && x + w + pad > o.x && y < o.y + o.h + pad && y + h + pad > o.y) return true;
@@ -44,140 +44,138 @@ export function generateMap(layout, seed = 1) {
   if (layout === 'park') {
     m.zones.push({ kind: 'path', x: 0, y: cy - 14, w: WORLD_W, h: 28 });
     m.zones.push({ kind: 'path', x: cx - 14, y: 0, w: 28, h: WORLD_H });
-    const pond = { kind: 'water', x: rng.pick([110, 760]), y: rng.pick([90, 520]), w: 220, h: 140 };
+    const pond = { kind: 'water', x: rng.pick([80, 540]), y: rng.pick([65, 395]), w: 175, h: 110 };
     m.zones.push(pond);
     // brinquedos
-    const px = pond.x < cx ? 760 : 140, py = pond.y < cy ? 560 : 110;
+    const px = pond.x < cx ? 545 : 95, py = pond.y < cy ? 405 : 80;
     addRect(px, py, 44, 18, 'slide');
-    addRect(px + 80, py + 10, 40, 14, 'swing');
-    addRect(px + 30, py + 60, 26, 26, 'sandbox', false);
-    scatter(34, () => {
-      const x = rng.range(40, WORLD_W - 40), y = rng.range(40, WORLD_H - 40);
+    addRect(px + 74, py + 10, 40, 14, 'swing');
+    addRect(px + 28, py + 54, 26, 26, 'sandbox', false);
+    scatter(22, () => {
+      const x = rng.range(36, WORLD_W - 36), y = rng.range(36, WORLD_H - 36);
       if (inZone(x, y, ['path', 'water'], 14)) return false;
       return addCirc(x, y, rng.pick([9, 10, 11]), rng.chance(0.25) ? 'pine' : 'tree');
     });
-    scatter(10, () => {
-      const x = rng.range(40, WORLD_W - 60), y = rng.range(40, WORLD_H - 40);
+    scatter(7, () => {
+      const x = rng.range(36, WORLD_W - 56), y = rng.range(36, WORLD_H - 36);
       if (!inZone(x, y, ['path'], 22) || inZone(x, y, ['path'], 0)) return false;
       return addRect(x, y, 22, 8, 'bench', false);
     });
-    scatter(12, () => {
-      const x = rng.range(40, WORLD_W - 40), y = rng.range(40, WORLD_H - 40);
+    scatter(9, () => {
+      const x = rng.range(36, WORLD_W - 36), y = rng.range(36, WORLD_H - 36);
       if (inZone(x, y, ['path', 'water'], 10)) return false;
       return addCirc(x, y, 6, 'bush', false);
     });
-    addCirc(cx + 120, cy - 80, 5, 'hydrant', false);
-    decor(260, ['flower', 'grass', 'grass', 'stone', 'flower2'], ['path', 'water']);
+    addCirc(cx + 95, cy - 64, 5, 'hydrant', false);
+    decor(160, ['flower', 'grass', 'grass', 'stone', 'flower2'], ['path', 'water']);
   } else if (layout === 'city') {
-    const roadsY = [250, 560], roadsX = [360, 760];
-    for (const y of roadsY) { m.zones.push({ kind: 'road', x: 0, y: y - 22, w: WORLD_W, h: 44, horiz: true }); m.roads.push({ horiz: true, y }); }
-    for (const x of roadsX) { m.zones.push({ kind: 'road', x: x - 22, y: 0, w: 44, h: WORLD_H, horiz: false }); m.roads.push({ horiz: false, x }); }
+    const roadsY = [190, 395], roadsX = [265, 535];
+    for (const y of roadsY) { m.zones.push({ kind: 'road', x: 0, y: y - 20, w: WORLD_W, h: 40, horiz: true }); m.roads.push({ horiz: true, y }); }
+    for (const x of roadsX) { m.zones.push({ kind: 'road', x: x - 20, y: 0, w: 40, h: WORLD_H, horiz: false }); m.roads.push({ horiz: false, x }); }
     // quarteirões
     const xs = [0, ...roadsX, WORLD_W], ys = [0, ...roadsY, WORLD_H];
     for (let i = 0; i < xs.length - 1; i++) for (let j = 0; j < ys.length - 1; j++) {
-      const bx0 = xs[i] + (i ? 34 : 30), bx1 = xs[i + 1] - (i < xs.length - 2 ? 34 : 30);
-      const by0 = ys[j] + (j ? 34 : 30), by1 = ys[j + 1] - (j < ys.length - 2 ? 34 : 30);
+      const bx0 = xs[i] + (i ? 30 : 26), bx1 = xs[i + 1] - (i < xs.length - 2 ? 30 : 26);
+      const by0 = ys[j] + (j ? 30 : 26), by1 = ys[j + 1] - (j < ys.length - 2 ? 30 : 26);
       let x = bx0;
-      while (x < bx1 - 40) {
-        const w = Math.min(rng.int(50, 90), bx1 - x);
-        const h = rng.int(48, Math.max(50, Math.min(110, by1 - by0 - 50)));
+      while (x < bx1 - 38) {
+        const w = Math.min(rng.int(46, 78), bx1 - x);
+        const h = rng.int(42, Math.max(44, Math.min(86, by1 - by0 - 40)));
         const y = rng.chance(0.5) ? by0 : by1 - h;
-        if (w > 36) addRect(x, y, w, h, 'building', true, { v: rng.int(0, 4) });
-        x += w + rng.int(26, 44); // becos
+        if (w > 34) addRect(x, y, w, h, 'building', true, { v: rng.int(0, 4) });
+        x += w + rng.int(24, 38); // becos
       }
     }
-    scatter(18, () => {
-      const x = rng.range(40, WORLD_W - 40), y = rng.range(40, WORLD_H - 40);
+    scatter(12, () => {
+      const x = rng.range(36, WORLD_W - 36), y = rng.range(36, WORLD_H - 36);
       if (inZone(x, y, ['road'], 6)) return false;
       return rng.chance(0.5) ? addRect(x, y, 10, 12, 'trash', false) : addCirc(x, y, 4, 'hydrant', false);
     });
-    scatter(8, () => {
-      const x = rng.range(40, WORLD_W - 40), y = rng.range(40, WORLD_H - 40);
+    scatter(6, () => {
+      const x = rng.range(36, WORLD_W - 36), y = rng.range(36, WORLD_H - 36);
       if (inZone(x, y, ['road'], 6)) return false;
       return addRect(x, y, 26, 14, 'car_parked', false, { v: rng.int(0, 3) });
     });
-    decor(120, ['crack', 'manhole', 'paper', 'crack'], ['road']);
-    for (const z of m.zones) if (z.kind === 'road') { /* faixas desenhadas no render */ }
-    for (let i = 0; i < 10; i++) m.lights.push({ x: rng.range(40, WORLD_W - 40), y: rng.range(40, WORLD_H - 40), r: 50, color: '#ffe0a0' });
+    decor(80, ['crack', 'manhole', 'paper', 'crack'], ['road']);
+    for (let i = 0; i < 8; i++) m.lights.push({ x: rng.range(36, WORLD_W - 36), y: rng.range(36, WORLD_H - 36), r: 50, color: '#ffe0a0' });
   } else if (layout === 'factory') {
     const belts = [
-      { kind: 'conveyor', x: 80, y: 150, w: 380, h: 26, dx: 1, dy: 0 },
-      { kind: 'conveyor', x: 660, y: 620, w: 380, h: 26, dx: -1, dy: 0 },
-      { kind: 'conveyor', x: 900, y: 120, w: 26, h: 300, dx: 0, dy: 1 },
-      { kind: 'conveyor', x: 190, y: 400, w: 26, h: 300, dx: 0, dy: -1 },
+      { kind: 'conveyor', x: 60, y: 110, w: 260, h: 24, dx: 1, dy: 0 },
+      { kind: 'conveyor', x: 480, y: 446, w: 260, h: 24, dx: -1, dy: 0 },
+      { kind: 'conveyor', x: 650, y: 85, w: 24, h: 210, dx: 0, dy: 1 },
+      { kind: 'conveyor', x: 126, y: 285, w: 24, h: 210, dx: 0, dy: -1 },
     ];
     m.zones.push(...belts);
-    scatter(9, () => {
-      const x = rng.range(40, WORLD_W - 120), y = rng.range(40, WORLD_H - 100);
-      if (inZone(x, y, ['conveyor'], 60)) return false;
-      return addRect(x, y, rng.int(50, 80), rng.int(36, 56), 'machine', true, { v: rng.int(0, 2) });
+    scatter(6, () => {
+      const x = rng.range(36, WORLD_W - 100), y = rng.range(36, WORLD_H - 84);
+      if (inZone(x, y, ['conveyor'], 46)) return false;
+      return addRect(x, y, rng.int(48, 72), rng.int(34, 50), 'machine', true, { v: rng.int(0, 2) });
     });
-    scatter(18, () => {
-      const x = rng.range(40, WORLD_W - 40), y = rng.range(40, WORLD_H - 40);
+    scatter(12, () => {
+      const x = rng.range(36, WORLD_W - 36), y = rng.range(36, WORLD_H - 36);
       if (inZone(x, y, ['conveyor'], 14)) return false;
       return addRect(x, y, 16, 16, 'crate', false);
     });
-    scatter(8, () => {
-      const x = rng.range(40, WORLD_W - 40), y = rng.range(40, WORLD_H - 40);
+    scatter(6, () => {
+      const x = rng.range(36, WORLD_W - 36), y = rng.range(36, WORLD_H - 36);
       if (inZone(x, y, ['conveyor'], 18)) return false;
       return addCirc(x, y, 12, 'kibble_pile', false);
     });
-    scatter(6, () => addCirc(rng.range(60, WORLD_W - 60), rng.range(60, WORLD_H - 60), 8, 'barrel', false));
-    decor(90, ['oil', 'bolt', 'kibble', 'grate'], ['conveyor']);
-    for (let i = 0; i < 8; i++) m.lights.push({ x: 140 + i * 120, y: rng.pick([80, 720]), r: 70, color: '#ffd080' });
+    scatter(5, () => addCirc(rng.range(50, WORLD_W - 50), rng.range(50, WORLD_H - 50), 8, 'barrel', false));
+    decor(64, ['oil', 'bolt', 'kibble', 'grate'], ['conveyor']);
+    for (let i = 0; i < 6; i++) m.lights.push({ x: 100 + i * 120, y: rng.pick([65, 515]), r: 65, color: '#ffd080' });
   } else if (layout === 'desert') {
-    scatter(30, () => {
-      const x = rng.range(40, WORLD_W - 40), y = rng.range(40, WORLD_H - 40);
+    scatter(20, () => {
+      const x = rng.range(36, WORLD_W - 36), y = rng.range(36, WORLD_H - 36);
       return addCirc(x, y, 7, 'cactus', true, { hurt: 6 });
     });
-    scatter(14, () => addCirc(rng.range(40, WORLD_W - 40), rng.range(40, WORLD_H - 40), rng.pick([10, 13, 16]), 'rock'));
-    scatter(3, () => addRect(rng.range(60, WORLD_W - 140), rng.range(60, WORLD_H - 100), 70, 44, 'ruin'));
-    m.zones.push({ kind: 'quicksand', x: rng.pick([140, 820]), y: rng.pick([120, 580]), w: 120, h: 80 });
-    decor(160, ['dune', 'skull', 'tumble', 'pebble', 'dune'], []);
+    scatter(10, () => addCirc(rng.range(36, WORLD_W - 36), rng.range(36, WORLD_H - 36), rng.pick([10, 13, 15]), 'rock'));
+    scatter(2, () => addRect(rng.range(50, WORLD_W - 120), rng.range(50, WORLD_H - 90), 64, 40, 'ruin'));
+    m.zones.push({ kind: 'quicksand', x: rng.pick([95, 585]), y: rng.pick([85, 415]), w: 110, h: 72 });
+    decor(110, ['dune', 'skull', 'tumble', 'pebble', 'dune'], []);
   } else if (layout === 'lab') {
-    scatter(12, () => {
-      const x = rng.range(40, WORLD_W - 100), y = rng.range(40, WORLD_H - 60);
-      return addRect(x, y, rng.int(44, 70), 22, 'labtable', true, { v: rng.int(0, 2) });
+    scatter(8, () => {
+      const x = rng.range(36, WORLD_W - 90), y = rng.range(36, WORLD_H - 56);
+      return addRect(x, y, rng.int(42, 64), 22, 'labtable', true, { v: rng.int(0, 2) });
     });
-    scatter(10, () => addCirc(rng.range(50, WORLD_W - 50), rng.range(50, WORLD_H - 50), 11, 'tank', true, { v: rng.int(0, 2) }));
-    scatter(7, () => {
-      const x = rng.range(40, WORLD_W - 100), y = rng.range(40, WORLD_H - 80);
-      if (Math.hypot(x - cx, y - cy) < 120) return false;
-      if (m.obstacles.some(o => Math.abs((o.x) - x) < 70 && Math.abs(o.y - y) < 60)) return false;
-      m.zones.push({ kind: 'toxic', x, y, w: rng.int(50, 80), h: rng.int(36, 56) });
+    scatter(7, () => addCirc(rng.range(46, WORLD_W - 46), rng.range(46, WORLD_H - 46), 11, 'tank', true, { v: rng.int(0, 2) }));
+    scatter(5, () => {
+      const x = rng.range(36, WORLD_W - 90), y = rng.range(36, WORLD_H - 72);
+      if (Math.hypot(x - cx, y - cy) < 96) return false;
+      if (m.obstacles.some(o => Math.abs((o.x) - x) < 64 && Math.abs(o.y - y) < 54)) return false;
+      m.zones.push({ kind: 'toxic', x, y, w: rng.int(46, 72), h: rng.int(32, 48) });
       return true;
     });
-    decor(120, ['tile_crack', 'paper', 'vial', 'pipe'], ['toxic']);
+    decor(85, ['tile_crack', 'paper', 'vial', 'pipe'], ['toxic']);
     for (const o of m.obstacles) if (o.s === 'tank') m.lights.push({ x: o.x, y: o.y, r: 46, color: o.v ? '#80ffb0' : '#80c0ff' });
     for (const z of m.zones) m.lights.push({ x: z.x + z.w / 2, y: z.y + z.h / 2, r: 50, color: '#80ff80' });
   } else if (layout === 'castle') {
     // trono e pilares simétricos
-    addRect(cx - 50, 36, 100, 40, 'throne', true);
-    for (let i = 0; i < 4; i++) {
+    addRect(cx - 46, 30, 92, 36, 'throne', true);
+    for (let i = 0; i < 3; i++) {
       for (const side of [-1, 1]) {
-        const x = cx + side * (180 + i * 0), y = 140 + i * 160;
-        addCirc(cx + side * 200, y, 13, 'pillar');
-        addCirc(cx + side * 420, y + 60, 13, 'pillar');
-        void x;
+        const y = 120 + i * 145;
+        addCirc(cx + side * 145, y, 12, 'pillar');
+        addCirc(cx + side * 295, y + 42, 12, 'pillar');
       }
     }
-    scatter(6, () => {
-      const x = rng.range(40, WORLD_W - 140), y = rng.range(110, WORLD_H - 80);
-      if (Math.hypot(x - cx, y - cy) < 160) return false;
-      m.zones.push({ kind: 'lava', x, y, w: rng.int(60, 120), h: rng.int(16, 26) });
+    scatter(5, () => {
+      const x = rng.range(36, WORLD_W - 120), y = rng.range(95, WORLD_H - 65);
+      if (Math.hypot(x - cx, y - cy) < 120) return false;
+      m.zones.push({ kind: 'lava', x, y, w: rng.int(52, 96), h: rng.int(15, 24) });
       return true;
     });
-    m.zones.push({ kind: 'carpet', x: cx - 26, y: 76, w: 52, h: WORLD_H - 76 });
-    scatter(10, () => addRect(rng.range(40, WORLD_W - 60), rng.range(110, WORLD_H - 50), 18, 14, 'statue', true));
-    decor(100, ['bones_decor', 'crack', 'banner', 'tile_crack'], ['lava', 'carpet']);
-    for (const o of m.obstacles) if (o.s === 'pillar') m.lights.push({ x: o.x, y: o.y - 10, r: 60, color: '#ffa040', torch: true });
-    for (const z of m.zones) if (z.kind === 'lava') m.lights.push({ x: z.x + z.w / 2, y: z.y + z.h / 2, r: 60, color: '#ff6020' });
-    m.lights.push({ x: cx, y: 60, r: 120, color: '#ff80c0' });
+    m.zones.push({ kind: 'carpet', x: cx - 24, y: 66, w: 48, h: WORLD_H - 66 });
+    scatter(7, () => addRect(rng.range(36, WORLD_W - 56), rng.range(95, WORLD_H - 46), 18, 14, 'statue', true));
+    decor(72, ['bones_decor', 'crack', 'banner', 'tile_crack'], ['lava', 'carpet']);
+    for (const o of m.obstacles) if (o.s === 'pillar') m.lights.push({ x: o.x, y: o.y - 10, r: 56, color: '#ffa040', torch: true });
+    for (const z of m.zones) if (z.kind === 'lava') m.lights.push({ x: z.x + z.w / 2, y: z.y + z.h / 2, r: 56, color: '#ff6020' });
+    m.lights.push({ x: cx, y: 54, r: 105, color: '#ff80c0' });
   }
 
   // pontos de surgimento nas bordas
-  for (let x = 40; x < WORLD_W - 30; x += 70) { m.spawns.push({ x, y: 14 }); m.spawns.push({ x, y: WORLD_H - 14 }); }
-  for (let y = 40; y < WORLD_H - 30; y += 70) { m.spawns.push({ x: 14, y }); m.spawns.push({ x: WORLD_W - 14, y }); }
+  for (let x = 36; x < WORLD_W - 26; x += 60) { m.spawns.push({ x, y: 14 }); m.spawns.push({ x, y: WORLD_H - 14 }); }
+  for (let y = 36; y < WORLD_H - 26; y += 60) { m.spawns.push({ x: 14, y }); m.spawns.push({ x: WORLD_W - 14, y }); }
 
   buildGrid(m);
   return m;

@@ -12,7 +12,7 @@ const THEME = {
   desert: { set: 'desert', floor: ['sand', 'sand', 'sand2'], tile: 34, bg: '#e8c070' },
   lab: { set: 'lab', floor: ['floor', 'floor', 'floor', 'floor2', 'floor3'], tile: 22, bg: '#8a96a4' },
   castle: { set: 'castle', floor: ['floor', 'floor', 'floor2', 'floor3'], tile: 26, bg: '#2a2630' },
-  hub: { set: 'hub', floor: ['plaza', 'plaza', 'plaza', 'plaza2'], tile: 40, bg: '#8a9ab0' },
+  hub: { set: 'park', floor: ['grass', 'grass', 'grass_clover', 'grass_flowers'], tile: 24, bg: '#4f9a3c' },
 };
 
 const hash = (a, b) => { let h = (a * 374761393 + b * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
@@ -48,6 +48,7 @@ const DECOR = {
   lab: ['robot_arm'],
   castle: ['torch'],
   city: ['debris'],
+  hub: ['toy_bone', 'toy_ball', 'bowl'],
 };
 
 function objFrame(o) {
@@ -302,49 +303,90 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath();
 }
 
-// ---------------------------------------------------------------- layout do lobby
-export const HUB_W = 920, HUB_H = 640;
+// ---------------------------------------------------------------- layout do lobby (Vila Canina compacta e viva)
+export const HUB_W = 620, HUB_H = 420;
 export const HUB_BUILDINGS = [
-  { id: 'shop', art: 'shop', name: 'LOJA', x: 40, y: 30, w: 140 },
-  { id: 'arsenal', art: 'arsenal', name: 'ARSENAL', x: 200, y: 30, w: 132 },
-  { id: 'multiplayer', art: 'portal', name: 'PORTAL ONLINE', x: 388, y: 22, w: 144 },
-  { id: 'kennel', art: 'kennel', name: 'CANIL', x: 590, y: 30, w: 132 },
-  { id: 'upgrades', art: 'upgrades', name: 'ACADEMIA', x: 744, y: 30, w: 140 },
-  { id: 'missions', art: 'quests', name: 'MISSÕES', x: 60, y: 430, w: 132 },
-  { id: 'stats', art: 'stats', name: 'ESTATÍSTICAS', x: 236, y: 430, w: 132 },
-  { id: 'events', art: 'events', name: 'EVENTOS', x: 556, y: 430, w: 136 },
-  { id: 'customize', art: 'salon', name: 'SALÃO', x: 736, y: 430, w: 136 },
+  { id: 'shop', art: 'shop', name: 'LOJA', x: 24, y: 14, w: 108 },
+  { id: 'arsenal', art: 'arsenal', name: 'ARSENAL', x: 140, y: 14, w: 104 },
+  { id: 'multiplayer', art: 'portal', name: 'PORTAL ONLINE', x: 254, y: 8, w: 112 },
+  { id: 'kennel', art: 'kennel', name: 'CANIL', x: 376, y: 14, w: 104 },
+  { id: 'upgrades', art: 'upgrades', name: 'ACADEMIA', x: 490, y: 14, w: 106 },
+  { id: 'missions', art: 'quests', name: 'MISSÕES', x: 44, y: 254, w: 106 },
+  { id: 'stats', art: 'stats', name: 'TROFÉUS', x: 164, y: 254, w: 106 },
+  { id: 'events', art: 'events', name: 'EVENTOS', x: 350, y: 254, w: 106 },
+  { id: 'customize', art: 'salon', name: 'SALÃO', x: 470, y: 254, w: 106 },
 ];
 
 export function buildHubMap() {
   const obstacles = [];
+  const lights = [];
   for (const b of HUB_BUILDINGS) {
     const f = frame('hub', b.art, 0);
-    const h = f ? f.h * (b.w / f.w) : 110;
+    const h = f ? f.h * (b.w / f.w) : 92;
     b.h = h;
     // colisão só na parte de baixo (dá para passar "atrás" do telhado)
-    const ch = Math.round(h * 0.45);
+    const ch = Math.round(h * 0.44);
     obstacles.push({ t: 'rect', s: 'hubBuilding', art: b.art, x: b.x, y: b.y + h - ch, w: b.w, h: ch, tall: true, b });
-    b.door = { x: b.x + b.w / 2, y: b.y + h + 12 };
+    b.door = { x: b.x + b.w / 2, y: b.y + h + 10 };
+    lights.push({ x: b.door.x, y: b.door.y - 8, r: 44, color: b.id === 'multiplayer' ? '#80e8ff' : '#ffd890' });
   }
-  // árvores e decoração
-  const trees = [[22, 300], [895, 300], [22, 560], [895, 560], [430, 600], [490, 600]];
-  for (const [x, y] of trees) obstacles.push({ t: 'circ', s: 'tree', x, y, r: 9, tall: true });
-  for (const [x, y] of [[300, 300], [620, 300]]) obstacles.push({ t: 'circ', s: 'bush', x, y, r: 7, tall: false });
-  for (const [x, y] of [[150, 300], [740, 300]]) obstacles.push({ t: 'rect', s: 'bench', x, y, w: 26, h: 8, tall: false });
+  const cx = HUB_W / 2;
+  // praça central de pedra + trilhas aconchegantes ligando todas as portas
   const zones = [
+    { kind: 'path', x: 36, y: 106, w: HUB_W - 72, h: 24 },
+    { kind: 'path', x: 46, y: 350, w: HUB_W - 92, h: 22 },
+    { kind: 'path', x: cx - 20, y: 106, w: 40, h: 266 },
+    { kind: 'path', x: 84, y: 184, w: HUB_W - 168, h: 24 },
+    { kind: 'plaza', x: cx - 96, y: 138, w: 192, h: 112, v: 0 },
   ];
-  const map = { w: HUB_W, h: HUB_H, obstacles, zones, decor: [], spawns: [], playerSpawn: { x: HUB_W / 2, y: 330 }, lights: [] };
-  map.launchPad = { x: HUB_W / 2, y: 310, r: 26 };
+  // árvores, arbustos, bancos e hidrante ao redor da praça
+  const trees = [[18, 196], [602, 196], [18, 392], [602, 392], [292, 398], [328, 398]];
+  for (const [x, y] of trees) obstacles.push({ t: 'circ', s: 'tree', x, y, r: 9, tall: true });
+  for (const [x, y] of [[204, 152], [416, 152], [204, 238], [416, 238]]) obstacles.push({ t: 'circ', s: 'bush', x, y, r: 6, tall: false });
+  for (const [x, y] of [[150, 146], [446, 146]]) obstacles.push({ t: 'rect', s: 'bench', x, y, w: 24, h: 8, tall: false });
+  obstacles.push({ t: 'circ', s: 'hydrant', x: 242, y: 234, r: 5, tall: false });
+
+  // brinquedos e tigelas espalhados pela grama/praça
+  const decor = [];
+  for (let i = 0; i < 42; i++) {
+    const x = Math.round(24 + hash(i, 11) * (HUB_W - 48));
+    const y = Math.round(115 + hash(i, 29) * (HUB_H - 135));
+    decor.push({ s: 'toy_bone', x, y, v: i % 4 });
+  }
+
+  lights.push({ x: cx, y: 194, r: 78, color: '#ffe070' });
+  const map = { w: HUB_W, h: HUB_H, obstacles, zones, decor, spawns: [], playerSpawn: { x: cx, y: 218 }, lights };
+  map.launchPad = { x: cx, y: 192, r: 25 };
   return map;
 }
 
 export function drawLaunchPad(ctx, pad, time) {
+  const pulse = 0.5 + Math.sin(time * 4.2) * 0.5;
+  // brilho suave no chão
+  const g = ctx.createRadialGradient(pad.x, pad.y, 4, pad.x, pad.y, pad.r * 1.65);
+  g.addColorStop(0, `rgba(255, 224, 110, ${0.32 + pulse * 0.2})`);
+  g.addColorStop(1, 'rgba(255, 180, 40, 0)');
+  ctx.fillStyle = g;
+  ctx.beginPath(); ctx.ellipse(pad.x, pad.y, pad.r * 1.65, pad.r * 1.05, 0, 0, Math.PI * 2); ctx.fill();
+
   const f = frame('hub', 'circle2', 0) || frame('hub', 'circle', 0);
   if (f) drawFrame(ctx, f, pad.x, pad.y + pad.r * 0.75, (pad.r * 2.4) / f.w, false, 1, 0.75);
-  ctx.strokeStyle = `rgba(255,200,60,${0.5 + Math.sin(time * 4) * 0.3})`;
-  ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.ellipse(pad.x, pad.y, pad.r, pad.r * 0.6, 0, 0, Math.PI * 2); ctx.stroke();
+
+  ctx.save();
+  ctx.translate(pad.x, pad.y);
+  ctx.scale(1, 0.62);
+  ctx.strokeStyle = `rgba(255, 215, 70, ${0.55 + pulse * 0.35})`;
+  ctx.lineWidth = 2.2;
+  ctx.beginPath(); ctx.arc(0, 0, pad.r, 0, Math.PI * 2); ctx.stroke();
+
+  // anel rúnico girando
+  ctx.rotate(time * 1.1);
+  ctx.setLineDash([5, 6]);
+  ctx.strokeStyle = `rgba(130, 235, 255, ${0.45 + (1 - pulse) * 0.35})`;
+  ctx.lineWidth = 1.6;
+  ctx.beginPath(); ctx.arc(0, 0, pad.r * 0.76, 0, Math.PI * 2); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.restore();
 }
 
 export { RES, has };

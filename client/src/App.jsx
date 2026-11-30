@@ -19,6 +19,7 @@ export default function App() {
   const canvasRef = useRef(null);
   const engineRef = useRef(null);
   const screen = useStore(ui, s => s.screen);
+  const menu = useStore(ui, s => s.menu);
   const loadError = useStore(ui, s => s.loadError);
   const isTouch = useStore(touchStore, t => t.detected);
 
@@ -44,7 +45,7 @@ export default function App() {
 
   return (
     <div className="app" onMouseDown={() => initAudio()} onTouchStart={() => initAudio()}>
-      <canvas ref={canvasRef} className={`game-canvas ${screen === 'game' && !isTouch ? 'nocursor' : ''}`} />
+      <canvas ref={canvasRef} className={`game-canvas ${(screen === 'game' || screen === 'hub') && !isTouch && !menu ? 'nocursor' : ''}`} />
       {screen === 'loading' && <Loading error={loadError} />}
       {screen === 'title' && <TitleScreen engine={engineRef.current} />}
       {screen === 'hub' && <HubOverlay isTouch={isTouch} />}
@@ -136,7 +137,7 @@ function HubOverlay({ isTouch }) {
           {isTouch ? <>Toque para entrar: <b>{prompt.name}</b></> : <>Pressione <b>E</b> (ou clique) para entrar: <b>{prompt.name}</b></>}
         </button>
       )}
-      {!menu && !isTouch && <div className="hub-hint">Ande pelo lobby com <b>WASD</b> e interaja com os estabelecimentos com <b>E</b> — ou use os botões acima.</div>}
+      {!menu && !isTouch && <div className="hub-hint">Ande pela praça com <b>WASD</b>, entre nas lojas com <b>E</b> e atire nos <b>alvos de treino</b> para testar suas armas!</div>}
     </>
   );
 }
