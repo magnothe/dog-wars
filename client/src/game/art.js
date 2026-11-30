@@ -49,6 +49,10 @@ export function catWorldH(type) {
 // Alinhamento ao pixel da tela (evita sprites "borrados" quando se movem em posições fracionadas)
 let SNAP = 0;
 export function setSnap(z) { SNAP = z; }
+// Sprites ampliados (>= 1.4 px de tela por px do atlas) são desenhados sem suavização = pixel art nítida;
+// reduzidos continuam suaves (evita serrilhado).
+export const CRISP_MIN = 1.4;
+export function crispFor(scale) { return scale * (SNAP || 1) >= CRISP_MIN; }
 const snap = v => (SNAP ? Math.round(v * SNAP) / SNAP : v);
 
 // Desenha um quadro do atlas (ou canvas) ancorado na base, centro horizontal.
@@ -56,6 +60,8 @@ export function drawFrame(ctx, f, x, y, scale, flip = false, alpha = 1, ay = 1) 
   if (!f) return;
   const w = snap(f.w * scale), h = snap(f.h * scale);
   x = snap(x); y = snap(y);
+  const prevSmooth = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = !crispFor(scale);
   if (alpha !== 1) ctx.globalAlpha = alpha;
   if (flip) {
     ctx.save(); ctx.translate(x, y); ctx.scale(-1, 1);
@@ -63,6 +69,7 @@ export function drawFrame(ctx, f, x, y, scale, flip = false, alpha = 1, ay = 1) 
     ctx.restore();
   } else ctx.drawImage(f.img || f, f.sx || 0, f.sy || 0, f.w, f.h, x - w / 2, y - h * ay, w, h);
   if (alpha !== 1) ctx.globalAlpha = 1;
+  ctx.imageSmoothingEnabled = prevSmooth;
 }
 
 // Quadro de gato (com substituto tingido quando preciso)
@@ -177,7 +184,9 @@ export function weaponFrame(wid, level = 1, evolved = false) {
   const cacheKey = isBananaEvo ? 'banana_gun:evo' : `${id}:${v}`;
   let out = weaponSpriteCache.get(cacheKey);
   if (out) return out;
-  const rf = isBananaEvo ? frame('banana_gun', 'evo', 0) : (frame(id, v, 0) || frame(id, sub && sub.prefix ? sub.prefix + 'comum' : 'comum', 0));
+  // "g_" = versão já reduzida para o tamanho da mão do cachorro (tools/build-atlas.mjs); a cheia fica para a interface
+  const rf = isBananaEvo ? frame('banana_gun', 'evo', 0)
+    : (frame(id, 'g_' + v, 0) || frame(id, v, 0) || frame(id, 'g_' + (sub && sub.prefix ? sub.prefix + 'comum' : 'comum'), 0) || frame(id, sub && sub.prefix ? sub.prefix + 'comum' : 'comum', 0));
   if (!rf) return null;
   const targetW = Math.min(rf.w, Math.max(48, Math.round((WEAPON_LEN[wid] || 15) * 4.2)));
   const s = targetW / rf.w;

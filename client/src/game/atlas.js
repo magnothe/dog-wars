@@ -5,7 +5,7 @@ import { makeCanvas } from './pixel.js';
 const pages = [];
 let loaded = false;
 
-const ATLAS_VER = 'v3';
+const ATLAS_VER = 'v4'; // v4: WebP sem paleta, personagens/armas em resolução nítida
 
 export function loadAtlas() {
   return Promise.all(ATLAS.pages.map((src, i) => new Promise((res, rej) => {
@@ -65,9 +65,12 @@ export function frameURL(id, anim, i = 0, maxSize = 160) {
   if (u !== undefined) return u;
   const f = frame(id, anim, i);
   if (!f) { urlCache.set(key, null); return null; }
-  const s = Math.min(1, maxSize / Math.max(f.w, f.h));
+  // reduz suave quando grande; quando pequeno, amplia em múltiplo inteiro sem suavização (pixel art nítida)
+  const fit = maxSize / Math.max(f.w, f.h);
+  const s = fit < 1 ? fit : Math.max(1, Math.floor(fit));
   const c = makeCanvas(Math.round(f.w * s), Math.round(f.h * s));
   const ctx = c.getContext('2d');
+  ctx.imageSmoothingEnabled = s < 1;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(f.img, f.sx, f.sy, f.w, f.h, 0, 0, c.width, c.height);
   u = c.toDataURL();

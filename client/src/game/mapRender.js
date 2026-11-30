@@ -1,9 +1,12 @@
 // Renderização dos cenários a partir dos tilesets do atlas.
 import { frame, frameCanvas, has } from './atlas.js';
 import { makeCanvas, shade } from './pixel.js';
-import { drawFrame } from './art.js';
+import { drawFrame, setSnap, crispFor } from './art.js';
 
-const RES = 4; // pixels do piso pré-renderizado por unidade de mundo (≈ zoom da câmera, para não esticar)
+// pixels do piso pré-renderizado por unidade de mundo: igual ao zoom real da tela (arredondado), assim o piso
+// é desenhado ~1:1 e nunca esticado/borrado. Atualizado pelo Renderer.resize().
+let RES = 4;
+export function setFloorRes(z) { RES = Math.max(2, Math.min(5, Math.round(z))); }
 
 const THEME = {
   park: { set: 'park', floor: ['grass', 'grass', 'grass', 'grass_clover', 'grass_flowers'], tile: 22, path: 'dirt', bg: '#4f9a3c' },
@@ -78,10 +81,12 @@ export class MapView {
   build() {
     const { map, theme } = this;
     const W = map.w, H = map.h;
+    this.res = RES;
     const c = makeCanvas(W * RES, H * RES);
     const ctx = c.getContext('2d');
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+    // ladrilhos e objetos são ampliados: sem suavização = nítidos
+    ctx.imageSmoothingEnabled = false;
+    setSnap(RES);
     ctx.fillStyle = theme.bg;
     ctx.fillRect(0, 0, c.width, c.height);
     ctx.scale(RES, RES);
@@ -112,6 +117,7 @@ export class MapView {
     // borda escura do mapa
     ctx.strokeStyle = 'rgba(0,0,0,0.5)'; ctx.lineWidth = 6; ctx.strokeRect(0, 0, W, H);
     this.floor = c;
+    setSnap(0);
     this.tall.sort((a, b) => a.y - b.y);
   }
 
@@ -198,7 +204,11 @@ export class MapView {
   drawFloor(ctx, cam, vw, vh, time) {
     const x0 = Math.max(0, cam.x), y0 = Math.max(0, cam.y);
     const x1 = Math.min(this.map.w, cam.x + vw), y1 = Math.min(this.map.h, cam.y + vh);
-    if (x1 > x0 && y1 > y0) ctx.drawImage(this.floor, x0 * RES, y0 * RES, (x1 - x0) * RES, (y1 - y0) * RES, x0, y0, x1 - x0, y1 - y0);
+    const R0 = this.res || RES;
+    const prevSmooth = ctx.imageSmoothingEnabled;
+    ctx.imageSmoothingEnabled = false;
+    if (x1 > x0 && y1 > y0) ctx.drawImage(this.floor, x0 * R0, y0 * R0, (x1 - x0) * R0, (y1 - y0) * R0, x0, y0, x1 - x0, y1 - y0);
+    ctx.imageSmoothingEnabled = prevSmooth;
     for (const z of this.map.zones) {
       if (z.x > cam.x + vw || z.x + z.w < cam.x || z.y > cam.y + vh || z.y + z.h < cam.y) continue;
       if (z.kind === 'conveyor') {
@@ -293,7 +303,10 @@ function drawHubBuilding(ctx, o, playerNear) {
   const behind = playerNear && playerNear.x > o.x && playerNear.x < o.x + o.w && playerNear.y < o.y + 2 && playerNear.y > top;
   ctx.fillStyle = 'rgba(0,0,0,0.25)'; ctx.fillRect(o.x + 4, o.y + o.h - 2, o.w - 4, 5);
   ctx.globalAlpha = behind ? 0.55 : 1;
+  const prevSmooth = ctx.imageSmoothingEnabled;
+  ctx.imageSmoothingEnabled = !crispFor(s);
   ctx.drawImage(f.img, f.sx, f.sy, f.w, f.h, o.x, top, o.w, h);
+  ctx.imageSmoothingEnabled = prevSmooth;
   ctx.globalAlpha = 1;
 }
 

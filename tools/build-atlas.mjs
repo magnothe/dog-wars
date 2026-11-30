@@ -141,6 +141,53 @@ function trimFrame(img, mask, lab, id) {
 }
 
 // Fecha furos internos em armas (qualquer pixel transparente cercado pela silhueta recupera a cor original)
+// Armas desenhadas sobre um painel com grade: remove (em toda a região) as cores dominantes da borda
+// do painel — fundo e linhas da grade — e fica só com o maior bloco. Não repreenche buracos.
+function stripPanel(f, img, box) {
+  const [x0, y0, x1, y1] = box.map(Math.round);
+  const bins = new Map();
+  const add = (x, y) => {
+    const o = (y * img.w + x) * 3, r = img.data[o], g = img.data[o + 1], b = img.data[o + 2];
+    const k = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
+    const e = bins.get(k) || { n: 0, r: 0, g: 0, b: 0 };
+    e.n++; e.r += r; e.g += g; e.b += b; bins.set(k, e);
+  };
+  for (let x = x0; x < x1; x++) { add(x, y0); add(x, y1 - 1); add(x, y0 + 1); add(x, y1 - 2); }
+  for (let y = y0; y < y1; y++) { add(x0, y); add(x1 - 1, y); add(x0 + 1, y); add(x1 - 2, y); }
+  const total = [...bins.values()].reduce((a, e) => a + e.n, 0);
+  const bg = [...bins.values()].filter(e => e.n / total > 0.06).map(e => [e.r / e.n, e.g / e.n, e.b / e.n]);
+  const { w, h, data } = f;
+  const ox = x0 + (f.ox || 0), oy = y0 + (f.oy || 0);
+  const keep = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if (!data[i * 4 + 3]) continue;
+    const r = data[i * 4], g = data[i * 4 + 1], b = data[i * 4 + 2];
+    const isPanel = bg.some(c => Math.max(Math.abs(r - c[0]), Math.abs(g - c[1]), Math.abs(b - c[2])) <= 8);
+    if (!isPanel) keep[i] = 1;
+  }
+  void ox; void oy;
+  // abertura 3x3: apaga fiapos de 1-2px (linhas da grade) sem comer a arma
+  const er = new Uint8Array(w * h);
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    let ok = 1;
+    for (let dy = -1; dy <= 1 && ok; dy++) for (let dx = -1; dx <= 1; dx++) if (!keep[(y + dy) * w + x + dx]) { ok = 0; break; }
+    er[y * w + x] = ok;
+  }
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x;
+    if (!keep[i]) continue;
+    let near = 0;
+    for (let dy = -1; dy <= 1 && !near; dy++) for (let dx = -1; dx <= 1; dx++) { const xx = x + dx, yy = y + dy; if (xx >= 0 && yy >= 0 && xx < w && yy < h && er[yy * w + xx]) { near = 1; break; } }
+    keep[i] = near;
+  }
+  const r = components(keep, w, h, 1, 10);
+  if (!r.comps.length) return f;
+  const big = r.comps.reduce((a, c) => (c.area > a.area ? c : a));
+  for (let i = 0; i < w * h; i++) if (!(keep[i] && r.lab[i] === big.id)) data[i * 4 + 3] = 0;
+  return { w, h, data, ox: f.ox, oy: f.oy }; // sem aparar: preserva o deslocamento para fillWeaponHoles
+}
+
 function fillWeaponHoles(f, img, baseX, baseY) {
   if (!f) return f;
   const { w, h, data } = f;
@@ -265,7 +312,13 @@ for (const [num, entry] of Object.entries(SHEETS)) {
       if (s.tile) { const [a, c, d, e] = s.box; const k = s.inset ?? 4; out.push(cropRaw(img, [a + k, c + k, d - k, e - k])); continue; }
       if (s.crop) {
         let f = cropKeyed(img, s.box, entry.noHue, { global: s.global, open: s.open, weapon: solidWep || !!s.strictCrop, keepAll: s.keepAll, noTrim: s.noTrim });
-        if (f && solidWep && !s.rot) f = fillWeaponHoles(f, img, Math.round(s.box[0]) + (f.ox || 0), Math.round(s.box[1]) + (f.oy || 0));
+        if (f && s.panel) {
+          f = stripPanel(f, img, s.box);
+          // armas cinza-escuro (quase da cor do painel): repõe o miolo cercado pela arma
+          if (s.fill) f = fillWeaponHoles(f, img, Math.round(s.box[0]) + (f.ox || 0), Math.round(s.box[1]) + (f.oy || 0));
+          f = trimRGBA(f);
+        }
+        else if (f && solidWep && !s.rot) f = fillWeaponHoles(f, img, Math.round(s.box[0]) + (f.ox || 0), Math.round(s.box[1]) + (f.oy || 0));
         if (f && s.rot) f = await rotateFrame(f, s.rot);
         if (f && s.wipe) f = applyWipes(f, s.wipe);
         if (f) out.push(...splitFrame(f, s.split || 1));
@@ -306,9 +359,93 @@ for (const [num, entry] of Object.entries(SHEETS)) {
   }
 }
 
+// ---------------------------------------------------------------- nitidez
+// Personagens e armas são reduzidos para a resolução em que aparecem no jogo (calculada pelo tamanho
+// no mundo), com filtro de alta qualidade + nitidez + borda sem semitransparência + contorno.
+// No jogo eles são desenhados SEM suavização, então ficam nítidos (ver art.js / renderer.js).
+const PX_PER_UNIT = 2;
+const artSrc = fs.readFileSync('client/src/game/art.js', 'utf8');
+const readTable = name => { const m = artSrc.match(new RegExp(`const ${name} = (\{[^;]*?\});`)); return m ? Function('return ' + m[1])() : {}; };
+const DOG_H = readTable('DOG_H');
+const WEAPON_LEN = readTable('WEAPON_LEN');
+const { CATS, BOSSES } = await import('../shared/data/cats.js');
+const catR = Object.fromEntries([...CATS, ...BOSSES].map(c => [c.id, c]));
+const catWorldH = id => { const d = catR[id]; if (!d) return 0; const r = d.r; return d.attacks ? r * (id === 'tanque_felino' ? 2.3 : id === 'rainha' ? 2.9 : 2.7) : r * 2.7; };
+const frameByKey = new Map(frames.map(fr => [fr.key, fr.f]));
+const charFactor = {};
+for (const [, e] of Object.entries(SHEETS)) {
+  if (!['dog', 'cat', 'boss'].includes(e.kind)) continue;
+  const ref = frameByKey.get(e.id + '/run/0') || frameByKey.get(e.id + '/idle/0');
+  const wh = e.kind === 'dog' ? DOG_H[e.id] : catWorldH(e.id);
+  if (ref && wh) charFactor[e.id] = Math.min(1, (wh * PX_PER_UNIT) / ref.h);
+}
+const UI_ANIMS = /^(portrait|icon)/;
+const NO_SCALE_WEAPON_ANIMS = new Set(['proj', 'flame', 'explosion', 'explosion2', 'explosion3', 'fx', 'icon', 'evo']);
+const weaponLenFor = (id, anim) => (anim.startsWith('r_') ? WEAPON_LEN.rocket_launcher : WEAPON_LEN[id]) || 15;
+
+async function crispScale(f, factor, outline) {
+  const w = Math.max(2, Math.round(f.w * factor)), h = Math.max(2, Math.round(f.h * factor));
+  const { data } = await sharp(f.data, { raw: { width: f.w, height: f.h, channels: 4 } })
+    .resize(w, h, { kernel: 'lanczos3' }).sharpen({ sigma: 0.55, m1: 0.6, m2: 1.4 }).raw().toBuffer({ resolveWithObject: true });
+  for (let i = 3; i < data.length; i += 4) data[i] = data[i] < 128 ? 0 : 255;
+  let out = { w, h, data };
+  if (outline) out = addOutlineIfNeeded(out);
+  return out;
+}
+
+// contorno de 1px só se a silhueta ainda não tiver borda escura (cachorros não têm; a maioria dos gatos tem)
+function addOutlineIfNeeded(f) {
+  const { w, h, data } = f;
+  const op = (x, y) => x >= 0 && y >= 0 && x < w && y < h && data[(y * w + x) * 4 + 3] > 0;
+  let edge = 0, dark = 0;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!op(x, y) || (op(x - 1, y) && op(x + 1, y) && op(x, y - 1) && op(x, y + 1))) continue;
+    edge++;
+    const i = (y * w + x) * 4;
+    if (data[i] * 0.3 + data[i + 1] * 0.59 + data[i + 2] * 0.11 < 70) dark++;
+  }
+  if (!edge || dark / edge > 0.55) return f;
+  const W = w + 2, H = h + 2, out = Buffer.alloc(W * H * 4);
+  for (let y = 0; y < h; y++) data.copy(out, ((y + 1) * W + 1) * 4, y * w * 4, (y + 1) * w * 4);
+  const o2 = (x, y) => x >= 0 && y >= 0 && x < W && y < H && out[(y * W + x) * 4 + 3] > 0;
+  const add = [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (!o2(x, y) && (o2(x - 1, y) || o2(x + 1, y) || o2(x, y - 1) || o2(x, y + 1))) add.push(y * W + x);
+  for (const i of add) { out[i * 4] = 22; out[i * 4 + 1] = 14; out[i * 4 + 2] = 30; out[i * 4 + 3] = 255; }
+  return { w: W, h: H, data: out };
+}
+
+// Restos do fundo magenta da folha (sombras rosadas sob os pés, franjas nas placas).
+// Não se aplica às folhas cuja arte é roxa/rosa de propósito (noHue).
+const noHueIds = new Set(Object.values(SHEETS).filter(e => e.noHue).map(e => e.id));
+function despill(f) {
+  const { w, h, data } = f;
+  let n = 0;
+  for (let i = 0; i < w * h; i++) {
+    const o = i * 4;
+    if (!data[o + 3]) continue;
+    const r = data[o], g = data[o + 1], b = data[o + 2];
+    if (r - g > 50 && b - g > 45 && Math.abs(r - b) < 90) { data[o + 3] = 0; n++; }
+  }
+  return n;
+}
+
 // escala e empacota (prateleiras)
 const scaled = [];
-for (const fr of frames) scaled.push({ ...fr, f: fr.tile || SCALE === 1 ? fr.f : await scaleFrame(fr.f, SCALE) });
+const extra = [];
+for (const fr of frames) {
+  const [id, anim] = fr.key.split('/');
+  let f = fr.f;
+  if (!fr.tile && !noHueIds.has(id) && !UI_ANIMS.test(anim) && ['dog', 'cat', 'boss', 'tiles', 'weapon'].includes(fr.kind)) despill(f);
+  if (!fr.tile && charFactor[id] && !UI_ANIMS.test(anim) && !anim.startsWith('fx_')) {
+    f = await crispScale(f, charFactor[id], true);
+  } else if (!fr.tile && fr.kind === 'weapon' && !NO_SCALE_WEAPON_ANIMS.has(anim)) {
+    // a versão em resolução cheia continua para a interface; o jogo usa a "g_" no tamanho da mão do cachorro
+    const tw = Math.round(weaponLenFor(id, anim) * 2.6);
+    if (f.w > tw) extra.push({ ...fr, key: `${id}/g_${anim}/${fr.key.split('/')[2]}`, f: await crispScale(f, tw / f.w, false) });
+  }
+  scaled.push({ ...fr, f });
+}
+scaled.push(...extra);
 scaled.sort((a, b) => b.f.h - a.f.h);
 const pages = [];
 let page = null;
@@ -326,11 +463,12 @@ for (const fr of scaled) {
   atlas.anims[id][anim] = (atlas.anims[id][anim] || 0) + 1;
   page.x += w + PAD; page.rowH = Math.max(page.rowH, h); page.used = Math.max(page.used, page.y + page.rowH);
 }
+for (const old of fs.readdirSync(OUT_IMG)) if (/^atlas\d+\.(png|webp)$/.test(old)) fs.unlinkSync(path.join(OUT_IMG, old));
 for (let i = 0; i < pages.length; i++) {
   const p = pages[i];
   const hgt = Math.min(PAGE, p.used + PAD);
-  const name = `atlas${i}.png`;
-  await sharp(p.buf.subarray(0, PAGE * hgt * 4), { raw: { width: PAGE, height: hgt, channels: 4 } }).png({ compressionLevel: 9, palette: true, quality: 95, effort: 8, dither: 0.3 }).toFile(path.join(OUT_IMG, name));
+  const name = `atlas${i}.webp`;
+  await sharp(p.buf.subarray(0, PAGE * hgt * 4), { raw: { width: PAGE, height: hgt, channels: 4 } }).webp({ nearLossless: true, quality: 60, effort: 6 }).toFile(path.join(OUT_IMG, name));
   atlas.pages.push(`assets/${name}`);
 }
 atlas.kinds = Object.fromEntries(Object.values(SHEETS).map(e => [e.id, e.kind]));

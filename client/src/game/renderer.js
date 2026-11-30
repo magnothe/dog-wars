@@ -3,7 +3,8 @@
 import { frame, frameCanvas, count, has } from './atlas.js';
 import { drawText, lightSprite, makeCanvas, whiteOf } from './pixel.js';
 import { getHat, getItem, getCrate, getDog } from './sprites.js';
-import { charScale, dogWorldH, catWorldH, drawFrame, dogFrame, catFrame, weaponFrame, weaponScale, PROJ_ART, catArt, setSnap } from './art.js';
+import { charScale, dogWorldH, catWorldH, drawFrame, dogFrame, catFrame, weaponFrame, weaponScale, PROJ_ART, catArt, setSnap, crispFor } from './art.js';
+import { setFloorRes } from './mapRender.js';
 import { RARITIES } from '../../../shared/data/rarity.js';
 import { WEAPON_MAP } from '../../../shared/data/weapons.js';
 import { enemyDef } from '../../../shared/data/cats.js';
@@ -48,6 +49,7 @@ export class Renderer {
     this.canvas.width = w; this.canvas.height = h;
     this.vw = w; this.vh = h;
     this.zoom = Math.max(1.2, Math.min(4.2, Math.min(h / 285, w / 350)));
+    setFloorRes(this.zoom);
     this.lightCanvas.width = Math.max(1, Math.ceil(w / 4));
     this.lightCanvas.height = Math.max(1, Math.ceil(h / 4));
   }
@@ -565,6 +567,7 @@ export class Renderer {
     ctx.scale(flipMag * sx, sy);
     ctx.rotate(totalLocalRot);
 
+    ctx.imageSmoothingEnabled = !crispFor(sc); // pixel art nítida quando ampliada (restaurado no ctx.restore)
     ctx.drawImage(f.img || f, f.sx || 0, f.sy || 0, f.w, f.h, -fw / 2, -fh + pivotY, fw, fh);
 
     if (p.flashT > 0.05 && !isProc) {
@@ -776,6 +779,7 @@ export class Renderer {
     ctx.translate(c.x, c.y - fh * 0.45 - lift);
     ctx.rotate(rot);
     ctx.scale((c.flip ? -1 : 1) * sx, sy);
+    ctx.imageSmoothingEnabled = !crispFor(sc);
     ctx.drawImage(f.img, f.sx || 0, f.sy || 0, f.w, f.h, -fw / 2, -fh / 2, fw, fh);
     if (t < 0.12) { ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = fade * 0.7; const wc = f.img instanceof HTMLCanvasElement ? f.img : null; if (wc) ctx.drawImage(whiteOf(wc), -fw / 2, -fh / 2, fw, fh); ctx.globalCompositeOperation = 'source-over'; }
     ctx.restore();
