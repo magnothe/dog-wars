@@ -738,7 +738,7 @@ export class Renderer {
     ctx.imageSmoothingEnabled = !crispFor(sc); // pixel art nítida quando ampliada (restaurado no ctx.restore)
     ctx.drawImage(f.img || f, f.sx || 0, f.sy || 0, f.w, f.h, -fw / 2, -fh + pivotY, fw, fh);
 
-    if ((p.gold || p.gd) && !isProc) { // Maestria 10: pelagem dourada com brilho passando
+    if ((p.goldCoat || p.gc) && !isProc) { // Maestria 10: pelagem dourada com brilho passando
       const cnt = count(id, anim);
       const c = cnt ? frameCanvas(id, anim, ((fi % cnt) + cnt) % cnt) : null;
       if (c) {

@@ -1386,7 +1386,7 @@ export class World {
       bosses: p.bosses, bossKills: p.bossKills, queenKills: p.queenKills, evolutions: p.evolutions, mapId: this.mapId,
       coop: this.players.length > 1, players: this.players.length, dogId: p.dogId, weaponId: p.weaponId, level: p.level,
       dmgDealt: Math.round(p.dmgDealt), eventId: this.event ? this.event.id : null,
-      bossTypes: p.bossTypes || {}, gold: !!p.gold,
+      bossTypes: p.bossTypes || {}, gold: !!p.goldCoat,
       won: this.won, endless: this.endless, spins: p.spins, spinBosses: p.spinBosses, mode: this.mode, mutators: this.mutators,
       jackpots: p.jackpots || 0, race: this.mode === 'race' ? this.players.map(q => ({ name: q.name, bones: Math.round(q.bones), me: q === p })).sort((x, y) => y.bones - x.bones) : null,
       house: this.house ? Math.round(this.house.hp / this.house.maxHp * 100) : null,

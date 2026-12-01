@@ -370,7 +370,7 @@ class HubScene {
 
   refreshLook() {
     const lo = loadout();
-    Object.assign(this.me, { dogId: lo.dogId, skin: lo.skin, hat: lo.hat, collar: lo.collar, weaponId: lo.weaponId, wl: lo.weaponLevel });
+    Object.assign(this.me, { dogId: lo.dogId, skin: lo.skin, hat: lo.hat, collar: lo.collar, weaponId: lo.weaponId, wl: lo.weaponLevel, goldCoat: !!lo.gold });
     computeStats(this.me);
     this.me.speed = 102;
   }
@@ -578,7 +578,7 @@ class HubScene {
         const party = room && p.room === room.code;
         const vp = { id: 'pz:' + p.id, pzId: p.id, name: (party ? '★ ' : '') + p.name, nameColor: party ? '#60ff90' : '#80d0ff', x: o.x, y: o.y, vx: o.vx, vy: o.vy,
           dogId: lo.dogId || 'dachshund', skin: lo.skin || 0, hat: lo.hat || 'none', collar: lo.collar, weaponId: lo.weaponId || 'sausage_launcher', wl: lo.wl || 1,
-          facing: pos.f || 1, moving: !!pos.m, aim: (pos.f || 1) < 0 ? Math.PI : 0, buffs: {}, hp: 1, maxHp: 0, dance: cleanDance(pos.d) };
+          facing: pos.f || 1, moving: !!pos.m, aim: (pos.f || 1) < 0 ? Math.PI : 0, buffs: {}, hp: 1, maxHp: 0, gc: lo.gc ? 1 : 0, dance: cleanDance(pos.d) };
         view.players.push(vp);
         this.plazaView.push(vp);
       }
@@ -595,7 +595,7 @@ class HubScene {
         }
         const lo = p.loadout;
         view.players.push({ id: p.id, name: p.name, x: o.x, y: o.y, vx: o.vx || 0, vy: o.vy || 0, dogId: lo.dogId, skin: lo.skin, hat: lo.hat, collar: lo.collar, weaponId: lo.weaponId, wl: lo.weaponLevel,
-          facing: o.facing || 1, moving: !!o.moving, aim: (o.facing || 1) < 0 ? Math.PI : 0, connected: p.connected ? 1 : 0, buffs: {}, gold: !!lo.gold, dance: o.dance || cleanDance(p.hub?.d) });
+          facing: o.facing || 1, moving: !!o.moving, aim: (o.facing || 1) < 0 ? Math.PI : 0, connected: p.connected ? 1 : 0, buffs: {}, goldCoat: !!lo.gold, dance: o.dance || cleanDance(p.hub?.d) });
       }
     }
     if (room) {

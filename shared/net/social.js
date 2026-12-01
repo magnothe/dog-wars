@@ -12,6 +12,7 @@ export function sanitizeLook(l = {}) {
     collar: /^#[0-9a-fA-F]{6}$/.test(l.collar || '') ? l.collar : '#e03030',
     weaponId: WEAPON_MAP[l.weaponId] ? l.weaponId : 'sausage_launcher',
     wl: Math.max(1, Math.min(5, l.wl | 0 || 1)),
+    gc: l.gc ? 1 : 0,
   };
 }
 

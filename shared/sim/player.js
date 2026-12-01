@@ -120,7 +120,7 @@ export function newPlayer(id, loadout) {
     id, name: (loadout.name || 'Cão').slice(0, 14), dogId: DOG_MAP[loadout.dogId] ? loadout.dogId : 'dachshund',
     weaponId: loadout.weaponId || 'sausage_launcher', weaponLevel: loadout.weaponLevel || 1,
     skin: loadout.skin || 0, hat: loadout.hat || 'none', collar: loadout.collar || '#e03030',
-    perm: loadout.perm || {}, mastery: Math.max(1, Math.min(10, loadout.mastery | 0 || 1)), gold: !!loadout.gold, mods: null, evolved: [], x: 0, y: 0, vx: 0, vy: 0, r: PLAYER_R, aim: 0, facing: 1,
+    perm: loadout.perm || {}, mastery: Math.max(1, Math.min(10, loadout.mastery | 0 || 1)), goldCoat: !!loadout.gold, mods: null, evolved: [], x: 0, y: 0, vx: 0, vy: 0, r: PLAYER_R, aim: 0, facing: 1,
     hp: undefined, maxHp: 0, moving: false, firing: false, fireCd: 0, spin: 0, burstLeft: 0, burstT: 0, dualSide: 1,
     abilityCd: 0, abilityMax: 1, dodgeT: 0, dodgeCd: 0, dodgeDir: { x: 1, y: 0 }, dashT: 0, dashSpeed: 0, dashDir: { x: 1, y: 0 },
     invulnT: 0, flashT: 0, jumpT: 0, vortexT: 0, spinT: 0, shieldT: 0, hoseT: 0, trailT: 0, buffs: {},

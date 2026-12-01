@@ -31,7 +31,7 @@ let retryTimer = null;
 
 export function lookOf() {
   const lo = loadout();
-  return { dogId: lo.dogId, skin: lo.skin, hat: lo.hat, collar: lo.collar, weaponId: lo.weaponId, wl: lo.weaponLevel };
+  return { dogId: lo.dogId, skin: lo.skin, hat: lo.hat, collar: lo.collar, weaponId: lo.weaponId, wl: lo.weaponLevel, gc: lo.gold ? 1 : 0 };
 }
 
 function joinMsg() {

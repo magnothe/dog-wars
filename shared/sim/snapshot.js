@@ -47,7 +47,7 @@ export function makeSnapshot(w) {
       hp: R(p.hp), maxHp: p.maxHp, down: p.down ? 1 : 0, dead: p.dead ? 1 : 0, level: p.level, xp: R(p.xp), xpNext: p.xpNext,
       bones: R(p.bones), kills: p.kills, score: R(p.score), pend: p.pendingPicks, cards: p.cards, tp: p.tp, dashSeq: p.dashSeq || 0,
       dashSpeed: p.dashSpeed, dashDir: p.dashT > 0 ? p.dashDir : null, ev: p.evolved, buffs: compactBuffs(p.buffs), speed: R(p.speed),
-      dodgeCdMul: p.dodgeCdMul, connected: p.connected ? 1 : 0, rc: !p.connected && p.leftAt ? Math.max(0, 300 - Math.floor((Date.now() - p.leftAt) / 1000)) : 0, wl: p.weaponLevel, taken: p.taken.length, sw: p.spunWave || 0, tk: p.taken, gd: p.gold ? 1 : 0, dn: p.dance && !p.down && !p.dead ? p.dance : 0,
+      dodgeCdMul: p.dodgeCdMul, connected: p.connected ? 1 : 0, rc: !p.connected && p.leftAt ? Math.max(0, 300 - Math.floor((Date.now() - p.leftAt) / 1000)) : 0, wl: p.weaponLevel, taken: p.taken.length, sw: p.spunWave || 0, tk: p.taken, gc: p.goldCoat ? 1 : 0, dn: p.dance && !p.down && !p.dead ? p.dance : 0,
       shield: p.shieldT > 0 ? 1 : 0, god: p.godMode ? 1 : 0, sdmg: p.superDmg ? 1 : 0, nocd: p.noCd ? 1 : 0,
     };
     for (const f of PLAYER_FIELDS) o[f] = +(p[f] || 0).toFixed(2);
