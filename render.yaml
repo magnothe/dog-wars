@@ -1,0 +1,15 @@
+# Render (https://render.com): servidor do DOG WARS — jogo + multiplayer por WebSocket.
+# No painel do Render: New -> Blueprint -> escolha este repositório. Ele lê este arquivo sozinho.
+services:
+  - type: web
+    name: dog-wars
+    runtime: node
+    plan: free
+    region: oregon
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "24"

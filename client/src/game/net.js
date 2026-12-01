@@ -6,6 +6,12 @@
 import { createStore, toast } from '../state/store.js';
 import { profile, loadout } from '../state/profile.js';
 
+// Servidor dedicado (ex.: Render). Com ele configurado, TODOS os links do jogo (Firebase, Vercel...) usam o
+// mesmo servidor de partidas por WebSocket: sem P2P, sem TURN, e a queda de um jogador não derruba a sala.
+//   VITE_SERVER_URL=https://dog-wars.onrender.com
+const SERVER_URL = String(((import.meta && import.meta.env) || {}).VITE_SERVER_URL || '').trim().replace(/\/+$/, '');
+export const dedicatedServer = () => SERVER_URL;
+
 export const netState = createStore({ status: 'offline', id: null, room: null, error: null, ping: 0, mode: null, host: false, reconnecting: null });
 
 let mode = null;           // 'ws' | 'p2p'
@@ -32,8 +38,12 @@ async function iceServers() {
   ];
   if (ENV.VITE_METERED_APP && ENV.VITE_METERED_KEY) {
     try {
-      const r = await fetch(`https://${ENV.VITE_METERED_APP}.metered.live/api/v1/turn/credentials?apiKey=${ENV.VITE_METERED_KEY}`);
-      if (r.ok) list.push(...(await r.json()));
+      // no máximo 4s: se o Metered estiver lento, segue com os servidores de reserva
+      const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const to = ctl ? setTimeout(() => ctl.abort(), 4000) : null;
+      const r = await fetch(`https://${ENV.VITE_METERED_APP}.metered.live/api/v1/turn/credentials?apiKey=${ENV.VITE_METERED_KEY}`, ctl ? { signal: ctl.signal } : undefined);
+      clearTimeout(to);
+      if (r.ok) { const arr = await r.json(); if (Array.isArray(arr)) list.push(...arr); }
     } catch (e) { console.warn('[rede] TURN Metered indisponível', e); }
   }
   if (ENV.VITE_TURN_URLS) list.push({ urls: String(ENV.VITE_TURN_URLS).split(',').map(s => s.trim()).filter(Boolean), username: ENV.VITE_TURN_USER || '', credential: ENV.VITE_TURN_PASS || '' });
@@ -94,6 +104,11 @@ function emit(type, msg) { const s = listeners.get(type); if (s) for (const fn o
 export async function detectMode() {
   const q = new URLSearchParams(location.search).get('net');
   if (q === 'p2p' || q === 'ws') { mode = q; netState.set({ mode }); return mode; }
+  if (SERVER_URL) {
+    // sempre o mesmo modo para todos (senão amigos ficariam em redes diferentes); a chamada só "acorda" o servidor
+    fetch(SERVER_URL + '/api/health', { cache: 'no-store', mode: 'cors' }).catch(() => {});
+    mode = 'ws'; netState.set({ mode }); return mode;
+  }
   try {
     const r = await fetch('/api/health', { cache: 'no-store' });
     if (r.ok && (r.headers.get('content-type') || '').includes('application/json')) {
@@ -143,7 +158,8 @@ export function connect() {
   clearTimeout(reconnectTimer);
   netState.set({ status: 'connecting', error: null });
   const proto = location.protocol === 'https:' ? 'wss' : 'ws';
-  try { ws = new WebSocket(`${proto}://${location.host}/ws`); }
+  const url = SERVER_URL ? SERVER_URL.replace(/^http/, 'ws') + '/ws' : `${proto}://${location.host}/ws`;
+  try { ws = new WebSocket(url); }
   catch { netState.set({ status: 'offline', error: 'Não foi possível conectar ao servidor.' }); return; }
   ws.onopen = () => {
     netState.set({ status: 'online' });
@@ -162,7 +178,7 @@ export function connect() {
     if (hadRoom && session) scheduleReconnect('ws');
     else if (hadRoom) reconnectTimer = setTimeout(connect, 1500);
   };
-  ws.onerror = () => netState.set({ error: 'Servidor multiplayer indisponível.' });
+  ws.onerror = () => netState.set({ error: SERVER_URL ? 'Servidor multiplayer acordando ou indisponível... tentando de novo.' : 'Servidor multiplayer indisponível.' });
 }
 
 // ------------------------------------------------------------ P2P (WebRTC)

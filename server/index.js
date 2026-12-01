@@ -45,6 +45,7 @@ function readBody(req, limit = 512 * 1024) {
 async function api(req, res, url) {
   const parts = url.pathname.split('/').filter(Boolean); // ['api', ...]
   try {
+    if (parts[1] === 'health') res.setHeader('Access-Control-Allow-Origin', '*');
     if (parts[1] === 'health') return json(res, 200, { ok: true, ws: true, accounts: true, ...roomStats(), online: plazas.reduce((n, p) => n + p.size, 0) });
     if (parts[1] === 'account' && req.method === 'POST') {
       const b = await readBody(req);
