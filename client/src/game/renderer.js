@@ -6,6 +6,38 @@ import { getHat, getItem, getCrate, getDog } from './sprites.js';
 import { charScale, dogWorldH, catWorldH, drawFrame, dogFrame, catFrame, weaponFrame, weaponScale, PROJ_ART, catArt, setSnap, crispFor } from './art.js';
 import { setFloorRes } from './mapRender.js';
 import { RARITIES } from '../../../shared/data/rarity.js';
+
+// Os sprites de aviso (telegraph) vieram com fundo roxo opaco (~rgb 104,20,91) no atlas.
+// Remove esse fundo uma vez por quadro e guarda o resultado em cache.
+const keyedCache = new Map();
+function keyedTelegraph(anim, fi) {
+  const k = anim + '/' + fi;
+  if (keyedCache.has(k)) return keyedCache.get(k);
+  const f = frame('telegraph', anim, fi);
+  if (!f) return null;
+  const c = makeCanvas(f.w, f.h);
+  const g = c.getContext('2d');
+  g.drawImage(f.img, f.sx, f.sy, f.w, f.h, 0, 0, f.w, f.h);
+  try {
+    const im = g.getImageData(0, 0, f.w, f.h), d = im.data;
+    const BR = 104, BG = 20, BB = 91;
+    for (let o = 0; o < d.length; o += 4) {
+      if (d[o + 3] === 0) continue;
+      // o desenho é vermelho/laranja/amarelo (azul ~0); o fundo é o único tom com muito azul e pouco verde
+      if (d[o + 1] > 90) continue;
+      const a = Math.max(0, Math.min(1, 1 - d[o + 2] / BB));
+      if (a < 0.4) { d[o + 3] = 0; continue; }
+      d[o] = Math.min(255, (d[o] - BR * (1 - a)) / a);
+      d[o + 1] = Math.max(0, Math.min(255, (d[o + 1] - BG * (1 - a)) / a));
+      d[o + 2] = 0;
+      d[o + 3] = Math.round(d[o + 3] * a);
+    }
+    g.putImageData(im, 0, 0);
+  } catch { /* canvas contaminado: usa como está */ }
+  const out = { img: c, sx: 0, sy: 0, w: f.w, h: f.h };
+  keyedCache.set(k, out);
+  return out;
+}
 import { WEAPON_MAP } from '../../../shared/data/weapons.js';
 import { enemyDef } from '../../../shared/data/cats.js';
 import { sfx, setListener } from './audio.js';
@@ -72,7 +104,8 @@ export class Renderer {
   // mensagem de chat em cima do pet (id = id do jogador na cena)
   say(id, text) { this.speech.set(id, { text: String(text), t: Math.min(9, 4 + String(text).length * 0.06) }); }
 
-  addShake(v) { if (this.settings.shake) this.shake = Math.min(14, this.shake + v); }
+  // tremor suave: teto baixo e só substitui pelo maior valor (não acumula explosões em sequência)
+  addShake(v) { if (this.settings.shake) this.shake = Math.min(5, Math.max(this.shake, v)); }
 
   // ================================================================ EFEITOS
   part(o) { if (this.particles.length < 900) this.particles.push({ vx: 0, vy: 0, g: 0, life: 0.5, max: 0.5, size: 1.5, color: '#fff', shape: 'sq', drag: 3, ...o, max: o.life || 0.5 }); }
@@ -115,7 +148,7 @@ export class Renderer {
           if (w.type === 'real' && !['flamethrower', 'rocket_launcher'].includes(e.w)) {
             this.part({ x: e.x, y: e.y - 6, vx: -Math.cos(e.a) * 30 + (Math.random() - 0.5) * 30, vy: -40 - Math.random() * 20, g: 160, life: 0.5, color: '#e8c040', size: 1.2 });
           }
-          if (e.pid === meId && ['shotgun', 'sniper', 'rocket_launcher', 'hotdog_bazooka', 'cheese_cannon', 'revolver'].includes(e.w)) this.addShake(1.6);
+          if (e.pid === meId && ['sniper', 'rocket_launcher', 'hotdog_bazooka', 'cheese_cannon'].includes(e.w)) this.addShake(0.8);
           if (e.pid === meId) this.fireKick = 1;
         }
         break;
@@ -133,7 +166,7 @@ export class Renderer {
         if (Math.random() < 0.18) { this.bubbles.push({ x: e.x, y: e.y - 18, str: ['MIAU!', 'MIAAAU', 'HSSS!', 'NÃÃO!', 'MRRR...'][Math.floor(Math.random() * 5)], t: 1 }); sfx('meow', { x: e.x, y: e.y, k: 'normal' }); }
         break;
       }
-      case 'explode': this.explosion(e.x, e.y, e.r, e.c, e.du); sfx('boom', { x: e.x, y: e.y, small: e.r < 40 }); this.addShake(e.foe ? 2 : Math.min(4, e.r / 15)); break;
+      case 'explode': this.explosion(e.x, e.y, e.r, e.c, e.du); sfx('boom', { x: e.x, y: e.y, small: e.r < 40 }); if (!e.foe && e.r >= 40) this.addShake(Math.min(2, e.r / 30)); break;
       case 'puff': this.sprite(e.c === '#40304a' ? 'preto' : 'fx2', e.c === '#40304a' ? 'vanish' : 'smoke', e.x, e.y, { w: e.big ? 50 : 22, dur: 0.6, ay: 0.7 }); break;
       case 'spark': this.burst(e.x, e.y, '#ffe080', 4, 50, 0.18, 1.2); break;
       case 'pickup':
@@ -143,7 +176,7 @@ export class Renderer {
         else if (e.k === 'magnet') { sfx('coins', e); this.text('ÍMÃ!', e.x, e.y - 10, '#80d8ff'); }
         break;
       case 'levelup': sfx('levelup'); this.text('NÍVEL!', e.x, e.y - 26, '#80ffb0', 1.4, 1.2, -16); this.burst(e.x, e.y, '#80ffb0', 16, 70, 0.6); break;
-      case 'hurt': sfx('hurt', e); this.burst(e.x, e.y - 6, '#ff5050', 8, 60, 0.4); if (e.pid === meId) { this.addShake(3); this.hurtFlash = 0.3; } break;
+      case 'hurt': sfx('hurt', e); this.burst(e.x, e.y - 6, '#ff5050', 8, 60, 0.4); if (e.pid === meId) { this.addShake(1.2); this.hurtFlash = 0.22; } break;
       case 'healnum': this.text('+' + e.v, e.x, e.y, '#60ff80', 1.1, 0.8); break;
       case 'heal': this.burst(e.x, e.y - 6, '#60ff90', 5, 30, 0.5); break;
       case 'shield': this.burst(e.x, e.y - 8, '#80d0ff', 8, 50, 0.3); sfx('shield', e); break;
@@ -161,7 +194,7 @@ export class Renderer {
         break;
       }
       case 'sfx': sfx(e.s, e); break;
-      case 'shake': this.addShake(e.v * 0.6); break;
+      case 'shake': this.addShake(e.v * 0.3); break;
       case 'msg': if (!e.pid || e.pid === meId) { const p = view.players.find(q => q.id === (e.pid || meId)); if (p) this.text(e.text, p.x, p.y - 34, e.color || '#fff', e.big ? 1.4 : 1, 1.8, -10); } break;
       case 'down': sfx('down'); break;
       case 'revived': sfx('revive'); this.burst(e.x, e.y, '#80ffa0', 20, 80, 0.7); this.sprite('fx2', 'st_revive', e.x, e.y - 22, { w: 12, dur: 1 }); break;
@@ -181,7 +214,7 @@ export class Renderer {
     ctx.fillRect(0, 0, this.vw, this.vh);
     // câmera com tremor
     let sx = 0, sy = 0;
-    if (this.shake > 0.05) { sx = (Math.random() - 0.5) * this.shake; sy = (Math.random() - 0.5) * this.shake; this.shake *= Math.exp(-dt * 10); }
+    if (this.shake > 0.05) { sx = (Math.random() - 0.5) * this.shake; sy = (Math.random() - 0.5) * this.shake; this.shake *= Math.exp(-dt * 14); }
     const Z = this.zoom;
     const camX = this.cam.x + sx * 0.5, camY = this.cam.y + sy * 0.5;
     ctx.setTransform(Z, 0, 0, Z, -Math.round(camX * Z), -Math.round(camY * Z));
@@ -983,21 +1016,29 @@ export class Renderer {
     const prog = 1 - Math.max(0, Math.min(1, z.t / (z.max || 1)));
     switch (z.kind) {
       case 'warn_circle': {
-        const n = count('telegraph', 'circle');
-        const f = frame('telegraph', 'circle', Math.min(n - 1, Math.floor(prog * n)));
-        if (f) {
-          ctx.globalAlpha = 0.85;
-          const s = (z.r * 2.15) / f.w;
-          ctx.drawImage(f.img, f.sx, f.sy, f.w, f.h, z.x - f.w * s / 2, z.y - f.h * s / 2, f.w * s, f.h * s);
-          ctx.globalAlpha = 1;
-        }
-        ctx.fillStyle = `rgba(255,60,40,${0.12 + prog * 0.25})`;
-        ctx.beginPath(); ctx.ellipse(z.x, z.y, z.r * prog, z.r * prog * 0.85, 0, 0, TAU); ctx.fill();
+        // anel de aviso desenhado em vetor: só o círculo, nítido em qualquer zoom
+        const rx = z.r;
+        const pulse = 0.5 + 0.5 * Math.sin(time * (10 + prog * 14));
+        const ell = (r, k = 1) => { ctx.beginPath(); ctx.ellipse(z.x, z.y, r, r * 0.85 * k, 0, 0, TAU); };
+        ctx.save();
+        // área de perigo (bem leve) + preenchimento que cresce até o impacto
+        ctx.fillStyle = `rgba(255,70,40,${0.07 + prog * 0.06})`; ell(rx); ctx.fill();
+        ctx.fillStyle = `rgba(255,80,30,${0.16 + prog * 0.22})`; ell(rx * prog); ctx.fill();
+        // brilho do anel
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.strokeStyle = `rgba(255,90,30,${0.22 + 0.18 * pulse})`; ctx.lineWidth = 3.2; ell(rx); ctx.stroke();
+        ctx.globalCompositeOperation = 'source-over';
+        // anel principal nítido
+        ctx.strokeStyle = `rgba(255,${150 + Math.round(pulse * 70)},70,${0.75 + prog * 0.25})`; ctx.lineWidth = 1.3; ell(rx); ctx.stroke();
+        // borda interna do progresso
+        if (prog > 0.05) { ctx.strokeStyle = `rgba(255,200,90,${0.35 + prog * 0.4})`; ctx.lineWidth = 0.8; ell(rx * prog); ctx.stroke(); }
+        ctx.restore();
         break;
       }
       case 'warn_line': case 'traffic_warn': {
-        const n = count('telegraph', z.kind === 'traffic_warn' ? 'arrow' : 'lane');
-        const f = frame('telegraph', z.kind === 'traffic_warn' ? 'arrow' : 'lane', Math.min(n - 1, Math.floor(prog * n)));
+        const anim = z.kind === 'traffic_warn' ? 'arrow' : 'lane';
+        const n = count('telegraph', anim);
+        const f = keyedTelegraph(anim, Math.min(n - 1, Math.floor(prog * n)));
         ctx.save(); ctx.translate(z.x, z.y); ctx.rotate(z.a || 0);
         ctx.globalAlpha = 0.75;
         if (f) ctx.drawImage(f.img, f.sx, f.sy, f.w, f.h, 0, -(z.wdt || 10) / 2, z.len, z.wdt || 10);

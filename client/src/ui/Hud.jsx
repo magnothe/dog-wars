@@ -203,6 +203,7 @@ export function Hud({ engine }) {
       <Cards engine={engine} />
       {admin && adminHud && <AdminHudPanel engine={engine} hud={hud} />}
       <Pause engine={engine} />
+      <Victory engine={engine} />
       <GameOver engine={engine} />
     </div>
   );
@@ -287,6 +288,27 @@ export function VolumeSliders({ settings }) {
   );
 }
 
+function Victory({ engine }) {
+  const v = useStore(ui, s => s.victory);
+  const mode = useStore(ui, s => s.mode);
+  if (!v) return null;
+  const online = mode === 'online' && v.voters > 1;
+  return (
+    <div className="modal-back">
+      <div className="frame modal gameover victory">
+        <div className="go-title win">VITÓRIA!</div>
+        <div className="go-sub">Vocês sobreviveram a {v.wave} ondas e salvaram o bairro dos gatos!</div>
+        <div className="go-sub">Voltar ao lobby agora garante <b style={{ color: '#ffd040' }}>+300 ossinhos de bônus</b>. No modo sem fim as ondas continuam ficando mais difíceis.</div>
+        {online && <div className="go-votes">Votos: <b>{v.c}</b> continuar • <b>{v.l}</b> lobby (de {v.voters}) — empate continua</div>}
+        <div className="go-buttons">
+          <Btn color="green" disabled={!!v.mine} onClick={() => engine.voteVictory('lobby')}>{v.mine === 'lobby' ? 'AGUARDANDO...' : 'VOLTAR AO LOBBY'}</Btn>
+          <Btn color="blue" disabled={!!v.mine} onClick={() => engine.voteVictory('continue')}>{v.mine === 'continue' ? 'AGUARDANDO...' : 'CONTINUAR (MODO SEM FIM)'}</Btn>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function GameOver({ engine }) {
   const over = useStore(ui, s => s.over);
   const mode = useStore(ui, s => s.mode);
@@ -295,8 +317,8 @@ function GameOver({ engine }) {
   return (
     <div className="modal-back">
       <div className="frame modal gameover">
-        <div className="go-title">FIM DE JOGO</div>
-        <div className="go-sub">Os gatos venceram... desta vez.</div>
+        <div className={'go-title' + (s.won || s.endless ? ' win' : '')}>{s.won ? 'VITÓRIA!' : s.endless ? 'FIM DO MODO SEM FIM' : 'FIM DE JOGO'}</div>
+        <div className="go-sub">{s.won ? 'O bairro está a salvo dos gatos!' : s.endless ? `Vocês venceram e ainda aguentaram até a onda ${s.wave}!` : 'Os gatos venceram... desta vez.'}</div>
         <div className="go-grid">
           <div><span>Onda alcançada</span><b>{s.wave}</b></div>
           <div><span>Gatos derrotados</span><b>{s.kills}</b></div>
@@ -310,6 +332,7 @@ function GameOver({ engine }) {
           <div>Ossinhos coletados <Bones n={r.collected} /></div>
           <div>Bônus de ondas <Bones n={r.waveBonus} /></div>
           {r.coopBonus > 0 && <div>Bônus cooperativo (+25%) <Bones n={r.coopBonus} /></div>}
+          {r.victoryBonus > 0 && <div>Bônus de vitória <Bones n={r.victoryBonus} /></div>}
           <div className="total">TOTAL <Bones n={r.total} big /></div>
         </div>
         {r.missions.length > 0 && <div className="go-missions">Missões concluídas: {r.missions.join(' • ')} — resgate no Mural de Missões!</div>}

@@ -12,7 +12,7 @@ import { newPlayer, computeStats, tickPlayerTimers, movePlayer, tryDodge } from 
 import { ABILITIES, tickAbilities } from './abilities.js';
 import { updateEnemy } from './enemies.js';
 import { updateBoss } from './bosses.js';
-import { buildWave, scaling, xpForLevel } from './waves.js';
+import { buildWave, scaling, xpForLevel, VICTORY_WAVE } from './waves.js';
 
 const TAU = Math.PI * 2;
 const GRID = 32;
@@ -46,6 +46,10 @@ export class World {
     this.totalKilled = 0;
     this.score = 0;
     this.over = false;
+    this.won = false;      // escolheu voltar ao lobby após vencer a onda 20
+    this.endless = false;  // continuou jogando depois da vitória
+    this.votes = new Map();
+    this.lastBossHp = { main: 0, mini: 0 };
     this.boss = null;
     this.storm = false;
     this.stormT = 30;
@@ -109,6 +113,37 @@ export class World {
     else if (a === 'dodge') { if (tryDodge(p, this.inputs.get(id))) { p.dodges++; p.invulnT = Math.max(p.invulnT, 0.26); this.emit({ type: 'sfx', s: 'dodge', x: p.x, y: p.y }); } }
     else if (a === 'interact') this.interact(p);
     else if (a === 'card') this.chooseCard(p, arg | 0);
+    else if (a === 'victory') this.voteVictory(p, arg === 'continue' ? 'continue' : 'lobby');
+  }
+
+  // ------------------------------------------------------------ vitória (onda 20)
+  voteVictory(p, choice) {
+    if (this.phase !== 'victory') return;
+    this.votes.set(p.id, choice);
+    const tally = this.victoryTally();
+    this.emit({ type: 'victory_votes', c: tally.c, l: tally.l, voters: tally.n });
+    if (tally.c + tally.l >= tally.n) this.resolveVictory();
+  }
+
+  victoryTally() {
+    const voters = this.players.filter(p => p.connected !== false);
+    let c = 0, l = 0;
+    for (const p of voters) { const v = this.votes.get(p.id); if (v === 'continue') c++; else if (v === 'lobby') l++; }
+    return { c, l, n: Math.max(1, voters.length) };
+  }
+
+  resolveVictory() {
+    const { c, l } = this.victoryTally();
+    this.votes.clear();
+    if (c > 0 && c >= l) {
+      this.endless = true;
+      this.phase = 'cards';
+      this.phaseT = 0;
+      this.emit({ type: 'endless' });
+    } else {
+      this.won = true;
+      this.endGame();
+    }
   }
 
   adminCmd(id, cmd, arg) {
@@ -294,6 +329,12 @@ export class World {
       frozenT: 0, bubbleT: 0, slipT: 0, stunT: 0, markT: 0, burnT: 0, burnDps: 0, burnBy: null,
       elite, boss: isBoss, mini: !!def.mini, invis: false, summoned: !!opts.summoned,
     };
+    if (isBoss) {
+      // a vida do chefe nunca é menor que a do chefe anterior (a lista de chefes se repete em ciclo)
+      const tier = def.mini ? 'mini' : 'main';
+      e.maxHp = Math.max(e.maxHp, Math.round(this.lastBossHp[tier] * (def.mini ? 1.15 : 1.2)));
+      this.lastBossHp[tier] = e.maxHp;
+    }
     e.hp = e.maxHp;
     if (isBoss) {
       e.atk = null; e.atkIdx = -1; e.gap = 2; e.phase = 1; e.armor = !!def.armored;
@@ -916,7 +957,10 @@ export class World {
   }
 
   updateWaves(dt) {
-    if (this.phase === 'cards') {
+    if (this.phase === 'victory') {
+      this.phaseT += dt;
+      if (this.online && this.phaseT > 30) this.resolveVictory();
+    } else if (this.phase === 'cards') {
       this.phaseT += dt;
       const waiting = this.players.some(p => !p.dead && (p.cards || p.pendingPicks > 0));
       for (const p of this.players) if (!p.cards && p.pendingPicks > 0) this.offerCards(p);
@@ -965,6 +1009,12 @@ export class World {
     this.emit({ type: 'wave_clear', n: this.wave, bonus });
     this.phase = 'cards';
     this.phaseT = 0;
+    if (this.wave === VICTORY_WAVE && !this.endless) {
+      this.phase = 'victory';
+      this.votes.clear();
+      const t = this.victoryTally();
+      this.emit({ type: 'victory', wave: this.wave, c: t.c, l: t.l, voters: t.n });
+    }
     this.zones = this.zones.filter(z => z.kind !== 'warn_circle' && z.kind !== 'laser');
     this.projectiles = this.projectiles.filter(p => p.owner === 'p');
   }
@@ -1076,17 +1126,18 @@ export class World {
   endGame() {
     if (this.over) return;
     this.over = true;
-    this.emit({ type: 'gameover', wave: this.wave, score: this.score, time: this.time });
+    this.emit({ type: 'gameover', wave: this.wave, score: this.score, time: this.time, won: this.won });
   }
 
   summaryFor(p) {
     return {
-      wave: this.wave, waveCleared: Math.max(0, this.wave - 1), kills: p.kills, killsByType: p.killsByType,
+      wave: this.wave, waveCleared: this.won ? this.wave : Math.max(0, this.wave - 1), kills: p.kills, killsByType: p.killsByType,
       bones: Math.round(p.bones), score: Math.round(p.score + this.score * 0.25), teamScore: Math.round(this.score), time: Math.round(this.time),
       abilities: p.abilitiesUsed, dodges: p.dodges, cards: p.taken.length + p.evolutions, revives: p.revives,
       bosses: p.bosses, bossKills: p.bossKills, queenKills: p.queenKills, evolutions: p.evolutions, mapId: this.mapId,
       coop: this.players.length > 1, players: this.players.length, dogId: p.dogId, weaponId: p.weaponId, level: p.level,
       dmgDealt: Math.round(p.dmgDealt), eventId: this.event ? this.event.id : null,
+      won: this.won, endless: this.endless,
     };
   }
 

@@ -4,7 +4,7 @@ import { ENEMY_TYPES, ENEMY_INDEX, enemyDef } from '../data/cats.js';
 import { PROJECTILE_KINDS, PROJ_INDEX, WEAPON_IDS } from '../data/weapons.js';
 import { RARITY_ORDER } from '../data/rarity.js';
 
-export const PHASES = ['cards', 'countdown', 'combat'];
+export const PHASES = ['cards', 'countdown', 'combat', 'victory'];
 export const ESTATES = ['move', 'stun', 'crouch', 'leap', 'vanish', 'roll', 'aim', 'windup', 'charge', 'flop', 'cast', 'dash'];
 const ESTATE_INDEX = Object.fromEntries(ESTATES.map((s, i) => [s, i]));
 export const PICKUP_KINDS = ['bone', 'xp', 'heart', 'crate', 'magnet'];
@@ -56,7 +56,7 @@ export function makeSnapshot(w) {
   return {
     t: +w.time.toFixed(3), wave: w.wave, ph: PHASES.indexOf(w.phase), cd: +w.countdown.toFixed(2),
     rem: w.spawnQueue.reduce((s, q) => s + q.group, 0) + w.enemies.length, kl: w.totalKilled, sc: R(w.score),
-    storm: w.storm ? 1 : 0, over: w.over ? 1 : 0,
+    storm: w.storm ? 1 : 0, over: w.over ? 1 : 0, endless: w.endless ? 1 : 0,
     boss: w.boss && !w.boss.dead ? { type: w.boss.type, hp: R(w.boss.hp), maxHp: w.boss.maxHp, phase: w.boss.phase, armor: w.boss.armor ? 1 : 0 } : null,
     P, E, Pr, K, Z, A,
   };

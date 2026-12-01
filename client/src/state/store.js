@@ -24,6 +24,7 @@ export const ui = createStore({
   prompt: null,      // dica de interação no lobby
   hud: null,
   cards: null,
+  victory: null,
   paused: false,
   over: null,
   banner: null,

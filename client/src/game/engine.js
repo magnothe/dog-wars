@@ -172,7 +172,7 @@ export class Engine {
 
   startTitle() {
     this.scene = new TitleScene(this);
-    ui.set({ screen: 'title', menu: null, over: null, cards: null, paused: false, hud: null, mode: null, prompt: null, adminHud: false });
+    ui.set({ screen: 'title', menu: null, over: null, cards: null, victory: null, paused: false, hud: null, mode: null, prompt: null, adminHud: false });
     playMusic('lobby');
   }
 
@@ -180,7 +180,7 @@ export class Engine {
     startPlaza();
     plazaSetStatus('hub');
     this.scene = new HubScene(this);
-    ui.set({ screen: 'hub', over: null, cards: null, paused: false, hud: null, mode: null, adminHud: false });
+    ui.set({ screen: 'hub', over: null, cards: null, victory: null, paused: false, hud: null, mode: null, adminHud: false });
     playMusic('lobby');
   }
 
@@ -188,7 +188,7 @@ export class Engine {
     initAudio();
     plazaSetStatus('game');
     this.scene = new LocalGame(this, mapId, eventId);
-    ui.set({ screen: 'game', menu: null, prompt: null, over: null, cards: null, paused: false, mode: 'solo', adminHud: false });
+    ui.set({ screen: 'game', menu: null, prompt: null, over: null, cards: null, victory: null, paused: false, mode: 'solo', adminHud: false });
     playMusic('battle');
   }
 
@@ -196,9 +196,15 @@ export class Engine {
     initAudio();
     plazaSetStatus('game');
     this.scene = new OnlineGame(this, msg);
-    ui.set({ screen: 'game', menu: null, prompt: null, over: null, cards: null, paused: false, mode: 'online', adminHud: false });
+    ui.set({ screen: 'game', menu: null, prompt: null, over: null, cards: null, victory: null, paused: false, mode: 'online', adminHud: false });
     playMusic('battle');
     if (msg.rejoin) toast('Reconectado à partida!', '#60ff90');
+  }
+
+  voteVictory(choice) {
+    const v = ui.get().victory;
+    if (v) ui.set({ victory: { ...v, mine: choice } });
+    if (this.scene && this.scene.voteVictory) this.scene.voteVictory(choice);
   }
 
   chooseCard(i) {
@@ -221,6 +227,10 @@ export class Engine {
       case 'phase': banner(`FASE ${e.n}`, e.name + ' ficou furiosa!', '#ff60c0'); break;
       case 'cards': if (e.pid === meId) ui.set({ cards: e.cards }); break;
       case 'picked': if (e.pid === meId) ui.set({ cards: null }); break;
+      case 'victory': ui.set({ victory: { wave: e.wave, c: e.c, l: e.l, voters: e.voters, mine: null } }); sfx('levelup'); break;
+      case 'victory_votes': { const v = ui.get().victory; if (v) ui.set({ victory: { ...v, c: e.c, l: e.l, voters: e.voters } }); break; }
+      case 'endless': ui.set({ victory: null }); banner('MODO SEM FIM', 'Até onde vocês aguentam?', '#ff80c0', 3000); break;
+      case 'gameover': ui.set({ victory: null }); break;
       case 'levelup': if (e.pid === meId) toast(`NÍVEL ${e.lv}! +1 carta de melhoria no fim da onda`, '#80ffb0'); break;
       case 'down': toast(e.pid === meId ? 'Você caiu! Peça ajuda ao seu amigo!' : `${e.name} caiu! Fique perto para reviver!`, '#ff6060'); break;
       case 'revived': toast(`${e.name} voltou para a briga!`, '#60ff90'); break;
@@ -710,13 +720,14 @@ class LocalGame {
   }
 
   chooseCard(i) { this.world.action('me', 'card', i); }
+  voteVictory(choice) { this.world.action('me', 'victory', choice); }
 
   frame(dt) {
     const { engine, world, me } = this;
     const st = ui.get();
     const inp = engine.input;
     const paused = st.paused || !!st.cards && false;
-    const blocked = st.paused || !!st.cards || !!st.over;
+    const blocked = st.paused || !!st.cards || !!st.over || !!st.victory;
     const mv = blocked ? { mx: 0, my: 0 } : inp.move();
     const { aim, look, firing } = fireControl(engine, me, world.enemies, world.map, blocked);
     if (!st.paused) {
@@ -805,13 +816,14 @@ class OnlineGame {
   }
 
   chooseCard(i) { send({ t: 'act', a: 'card', i }); }
+  voteVictory(choice) { send({ t: 'act', a: 'victory', i: choice }); }
 
   frame(dt) {
     const { engine, me, map } = this;
     const inp = engine.input;
     const st = ui.get();
     const L = this.latest;
-    const blocked = !!st.paused || !!st.cards || !!st.over;
+    const blocked = !!st.paused || !!st.cards || !!st.over || !!st.victory;
     const mv = blocked ? { mx: 0, my: 0 } : inp.move();
     const { aim, look, firing } = fireControl(engine, me, this.view.enemies, map, blocked);
     me.aim = aim;
@@ -876,6 +888,7 @@ class OnlineGame {
       const bi = L.s.boss;
       view.bossInfo = bi;
       if (bi) for (const e of view.enemies) if (e.type === bi.type) { e.phase = bi.phase; e.armor = bi.armor; }
+      if (PHASES[L.s.ph] === 'victory' && !ui.get().victory && !this.ended) ui.set({ victory: { wave: L.s.wave, c: 0, l: 0, voters: L.s.P.length, mine: null } });
       view.wave = L.s.wave; view.phase = PHASES[L.s.ph]; view.countdown = L.s.cd; view.remaining = L.s.rem; view.totalKilled = L.s.kl;
       view.score = L.s.sc; view.time = L.s.t; view.storm = L.s.storm;
     }

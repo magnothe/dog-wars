@@ -19,7 +19,8 @@ export function scaling(n, players) {
     speed: Math.min(1.45, 1 + 0.012 * k),
     atk: Math.max(0.55, 1 - 0.012 * k),
     count: 1 + 0.5 * (np - 1),
-    bossHp: (1 + 0.09 * Math.max(0, n - 5)) * (1 + 0.75 * (np - 1)),
+    // cresce como a vida dos gatos comuns (curva quadrática), para os chefes acompanharem as ondas
+    bossHp: (1 + 0.10 * Math.max(0, n - 5) + 0.004 * Math.max(0, n - 5) ** 2) * (1 + 0.75 * (np - 1)),
   };
 }
 
@@ -75,5 +76,8 @@ export function buildWave(n, mapDef, ev, players, rng) {
   queue.sort((a, b) => a.at - b.at);
   return { queue, boss, duration };
 }
+
+// Onda em que a partida é "vencida" (depois dá para continuar no modo sem fim)
+export const VICTORY_WAVE = 20;
 
 export function xpForLevel(level) { return Math.round(6 + level * 4 + Math.pow(level, 1.7)); }

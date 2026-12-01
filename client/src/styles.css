@@ -290,7 +290,9 @@ img.portrait { border: 3px solid var(--edge); background: #241634; image-renderi
 /* ---------------- fim de jogo */
 .gameover { padding: 24px; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .go-title { font-family: var(--title); font-size: 34px; color: var(--red); text-shadow: 4px 4px 0 #000; }
-.go-sub { color: var(--muted); }
+.go-sub { color: var(--muted); text-align: center; max-width: 460px; }
+.go-title.win { color: #ffd040; }
+.go-votes { color: #80d0ff; text-align: center; }
 .go-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; }
 .go-grid div { background: #1a1028; border: 2px solid var(--edge); padding: 6px 10px; display: flex; flex-direction: column; }
 .go-grid span { color: var(--muted); font-size: 17px; } .go-grid b { font-family: var(--title); font-size: 16px; color: var(--gold); }

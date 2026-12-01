@@ -538,8 +538,9 @@ export function claimEvent() {
 export function applyRun(sum, postCoop = false) {
   const waveBonus = sum.waveCleared * 8;
   const coopBonus = sum.coop ? Math.round((sum.bones + waveBonus) * 0.25) : 0;
-  const total = Math.round(sum.bones + waveBonus + coopBonus);
-  const result = { collected: sum.bones, waveBonus, coopBonus, total, newBest: false, missions: [] };
+  const victoryBonus = sum.won ? 300 : 0;
+  const total = Math.round(sum.bones + waveBonus + coopBonus + victoryBonus);
+  const result = { collected: sum.bones, waveBonus, coopBonus, victoryBonus, total, newBest: false, missions: [] };
   update(p => {
     const s = p.stats;
     p.bones += total;
@@ -553,7 +554,7 @@ export function applyRun(sum, postCoop = false) {
     s.bossKills += sum.bossKills; s.queenKills += sum.queenKills; s.bosses += sum.bosses;
     if (sum.coop) s.coopRuns++;
     s.revives += sum.revives; s.abilities += sum.abilities; s.dodges += sum.dodges; s.cards += sum.cards;
-    s.minutes += sum.time / 60; s.evolutions += sum.evolutions; s.deaths++; s.dmgDealt += sum.dmgDealt || 0;
+    s.minutes += sum.time / 60; s.evolutions += sum.evolutions; if (!sum.won) s.deaths++; s.dmgDealt += sum.dmgDealt || 0;
     s.dogRuns[sum.dogId] = (s.dogRuns[sum.dogId] || 0) + 1;
     if (!s.mapsSet.includes(sum.mapId)) s.mapsSet.push(sum.mapId);
     s.mapsPlayed = s.mapsSet.length;
