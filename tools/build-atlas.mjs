@@ -327,6 +327,25 @@ function fillWeaponHoles(f, img, baseX, baseY) {
   return f;
 }
 
+// Quadros colados na folha (ex.: bigodes/cauda encostando no vizinho): recorta a máscara global
+// dentro da caixa e descarta os pedaços que encostam nas laterais (restos do quadro vizinho),
+// mantendo o bloco principal e efeitos soltos dentro da caixa (fumaça, estrelinhas).
+function clipFromMask(img, fg, box) {
+  const [x0, y0, x1, y1] = box.map(Math.round);
+  const w = x1 - x0, h = y1 - y0;
+  const sub = { w, h, data: Buffer.alloc(w * h * 3) };
+  const m = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    img.data.copy(sub.data, y * w * 3, ((y0 + y) * img.w + x0) * 3, ((y0 + y) * img.w + x1) * 3);
+    for (let x = 0; x < w; x++) m[y * w + x] = fg[(y0 + y) * img.w + x0 + x];
+  }
+  const { comps, lab } = components(m, w, h, 1, 6);
+  if (!comps.length) return null;
+  const big = comps.reduce((a, c) => (c.area > a.area ? c : a));
+  const keep = new Set(comps.filter(c => c === big || (c.x > 0 && c.x + c.w < w && c.area >= 12)).map(c => c.id));
+  return trimFrame(sub, m.map((v, i) => (v && keep.has(lab[i]) ? 1 : 0)), null, 0);
+}
+
 function frameFromComp(img, fg, lab, c, fillSolid = false, fgClean = null) {
   // componente só com seus pixels (para armas, usa máscara sem hueKey para preservar roxo/rosa internos)
   let x0 = c.x, y0 = c.y;
@@ -407,7 +426,7 @@ for (const [num, entry] of Object.entries(SHEETS)) {
   if (!fs.existsSync(file)) { console.warn('faltando', file); continue; }
   const img = await loadRGB(file);
   const isWep = entry.kind === 'weapon';
-  const fg = keyBackground(img, { hueKey: !entry.noHue });
+  const fg = keyBackground(img, entry.tightBg ? { hueKey: false, tight: true, global: true } : { hueKey: !entry.noHue });
   const fgWep = isWep && !entry.keepHue ? keyBackground(img, { hueKey: false, strictMagenta: !!entry.strictBg }) : null;
   const { comps, lab } = components(fg, img.w, img.h, 3, 30);
   for (const [anim, spec] of Object.entries(entry.anims)) {
@@ -415,6 +434,7 @@ for (const [num, entry] of Object.entries(SHEETS)) {
     const solidWep = isWep && !['proj', 'flame', 'explosion', 'explosion2', 'explosion3', 'fx', 'icon'].includes(anim);
     for (const s of normSpecs(spec)) {
       if (s.tile) { const [a, c, d, e] = s.box; const k = s.inset ?? 4; out.push(cropRaw(img, [a + k, c + k, d - k, e - k])); continue; }
+      if (s.clip) { const f = clipFromMask(img, fg, s.box); if (f) out.push(f); continue; }
       if (s.crop) {
         if (s.room) { const f = cropRoom(img, s.box, s.room, s.floor, s.keep); if (f) out.push(f); continue; }
         let f = cropKeyed(img, s.box, entry.noHue, { global: s.global, open: s.open, weapon: solidWep || !!s.strictCrop, keepAll: s.keepAll, noTrim: s.noTrim });

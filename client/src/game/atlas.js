@@ -5,7 +5,7 @@ import { makeCanvas } from './pixel.js';
 const pages = [];
 let loaded = false;
 
-const ATLAS_VER = 'v4'; // v4: WebP sem paleta, personagens/armas em resolução nítida
+const ATLAS_VER = 'v5'; // v5: Sphynx visível, morte do Maine Coon em 4 quadros (troque sempre que o atlas mudar: as imagens ficam em cache)
 
 export function loadAtlas() {
   return Promise.all(ATLAS.pages.map((src, i) => new Promise((res, rej) => {

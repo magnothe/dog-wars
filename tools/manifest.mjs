@@ -9,6 +9,8 @@
 const R = ['comum', 'incomum', 'rara', 'epica', 'lendaria', 'mitica'];
 const one = box => ({ box, one: true });
 const crop = box => ({ box, crop: true });
+// quadro colado nos vizinhos: recorta só o que está na caixa, sem os restos encostados nas laterais
+const clip = box => ({ box, clip: true });
 // salas do lobby: piso magenta vira piso sólido ('room') ou fundo transparente sem grade ('cut')
 const room = (box, mode = 'room', floor, keep) => ({ box, crop: true, room: mode, floor, keep });
 const rar = boxes => Object.fromEntries(boxes.map((b, i) => [R[i], Array.isArray(b) ? one(b) : b]));
@@ -30,13 +32,13 @@ export const SHEETS = {
     run: [450, 95, 1025, 210], attack: [230, 220, 1205, 335], hurt: [255, 335, 670, 470], die: [235, 475, 1220, 590],
     frozen: [230, 600, 855, 755], portrait: one([1180, 55, 1350, 228]) } },
   13: { id: 'maine_coon', kind: 'cat', anims: {
-    idle: [10, 38, 775, 152], run: [10, 192, 1140, 305], attack: [10, 325, 1360, 482], hurt: [95, 485, 560, 625],
-    die: [10, 640, 720, 755], frozen: [748, 565, 1366, 765], portrait: one([1158, 25, 1370, 262]) } },
+    idle: [10, 38, 775, 152], run: [10, 192, 1140, 305], attack: [10, 325, 1360, 482], hurt: [95, 520, 560, 625],
+    die: [clip([10, 628, 188, 755]), clip([188, 628, 351, 755]), clip([351, 628, 514, 755]), clip([514, 628, 720, 755])], frozen: [748, 565, 1366, 765], portrait: one([1158, 25, 1370, 262]) } },
   14: { id: 'persa', kind: 'cat', anims: {
     run: [515, 40, 1000, 170], attack: [175, 210, 1160, 345], hurt: [620, 400, 1150, 530], die: [20, 600, 760, 740],
     frozen: [815, 595, 1345, 755], portrait: one([1170, 10, 1360, 190]),
     proj_hairball: [45, 405, 345, 505], fx_hairball: one([415, 445, 515, 525]) } },
-  15: { id: 'sphynx', kind: 'cat', noHue: true, anims: {
+  15: { id: 'sphynx', kind: 'cat', noHue: true, tightBg: true, anims: {
     run: [130, 50, 895, 155], attack: [130, 350, 1260, 445], hurt: [130, 495, 455, 595], die: [570, 520, 1030, 590],
     frozen: { box: [125, 630, 470, 750], one: true, split: 3 }, portrait: one([1155, 35, 1355, 260]) } },
   16: { id: 'bengal', kind: 'cat', anims: {
@@ -61,7 +63,7 @@ export const SHEETS = {
     run: [155, 30, 1035, 152], attack: [160, 172, 1190, 312], hurt: [152, 328, 575, 448], die: [155, 470, 1180, 590],
     frozen: [158, 608, 810, 760], portrait: one([1180, 5, 1370, 182]) } },
   23: { id: 'branco', kind: 'cat', anims: {
-    idle: [45, 30, 530, 130], run: [20, 160, 1085, 250], attack: [155, 272, 962, 372], hurt: [165, 392, 665, 503],
+    idle: [45, 30, 530, 130], run: [clip([22, 163, 145, 252]), [148, 160, 1100, 250]], attack: [155, 272, 962, 372], hurt: [165, 392, 665, 503],
     die: [165, 535, 1095, 622], frozen: [155, 632, 682, 757], portrait: one([1137, 8, 1350, 260]) } },
   24: { id: 'malhado', kind: 'cat', anims: {
     run: [128, 38, 1000, 148], attack: [126, 175, 1100, 302], hurt: [128, 328, 680, 445], die: [138, 475, 1108, 580],

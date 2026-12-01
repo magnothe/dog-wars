@@ -6,6 +6,16 @@ import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
 import { getProfile, saveProfile, recordRun, leaderboard, ID_RE, USER_RE, registerAccount, loginAccount, profileToken } from './db.js';
 import { handleMessage, handleClose, newClientId, roomStats } from './rooms.js';
+import { Plaza } from '../shared/net/plaza.js';
+
+// praças online (lobby global): enche uma e abre a próxima
+const plazas = [];
+function plazaFor(client) {
+  if (client.plaza) return client.plaza;
+  let pz = plazas.find(p => p.size < p.max);
+  if (!pz) { pz = new Plaza(); plazas.push(pz); }
+  return pz;
+}
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
@@ -35,7 +45,7 @@ function readBody(req, limit = 512 * 1024) {
 async function api(req, res, url) {
   const parts = url.pathname.split('/').filter(Boolean); // ['api', ...]
   try {
-    if (parts[1] === 'health') return json(res, 200, { ok: true, ws: true, accounts: true, ...roomStats() });
+    if (parts[1] === 'health') return json(res, 200, { ok: true, ws: true, accounts: true, ...roomStats(), online: plazas.reduce((n, p) => n + p.size, 0) });
     if (parts[1] === 'account' && req.method === 'POST') {
       const b = await readBody(req);
       const user = String(b.username || '').trim(), pw = String(b.password || '');
@@ -124,10 +134,16 @@ wss.on('connection', ws => {
     let msg;
     try { msg = JSON.parse(data.toString()); } catch { return; }
     if (!msg || typeof msg.t !== 'string') return;
-    try { handleMessage(client, msg); } catch (e) { console.error('[ws] erro ao tratar mensagem', msg.t, e); }
+    try {
+      if (msg.t.startsWith('pz_')) plazaFor(client).handle(client, msg);
+      else handleMessage(client, msg);
+    } catch (e) { console.error('[ws] erro ao tratar mensagem', msg.t, e); }
   });
   ws.on('pong', () => { client.alive = true; });
-  ws.on('close', () => { try { handleClose(client); } catch (e) { console.error('[ws] erro ao fechar', e); } });
+  ws.on('close', () => {
+    try { if (client.plaza) client.plaza.leave(client); } catch (e) { console.error('[ws] erro ao sair da praça', e); }
+    try { handleClose(client); } catch (e) { console.error('[ws] erro ao fechar', e); }
+  });
   ws.on('error', () => {});
 });
 

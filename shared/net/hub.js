@@ -6,6 +6,7 @@ import { DOG_MAP } from '../data/dogs.js';
 import { WEAPON_MAP } from '../data/weapons.js';
 import { HAT_MAP, PERMS, currentEvent } from '../data/meta.js';
 import { MAP_MAP } from '../data/maps.js';
+import { cleanText } from './social.js';
 
 const hooks = { recordRun: null };
 export function setHubHooks(h) { Object.assign(hooks, h); }
@@ -265,6 +266,15 @@ export function handleMessage(client, msg) {
         p.hub = { x: +msg.x || 0, y: +msg.y || 0, f: msg.f < 0 ? -1 : 1, m: msg.m ? 1 : 0 };
         room.broadcast({ t: 'hub', id: client.id, ...p.hub }, client.id);
       }
+      break;
+    }
+    case 'chat': {
+      const p = room && room.players.get(client.id);
+      const text = cleanText(msg.text);
+      const now = Date.now();
+      if (!p || !text || now - (p.chatAt || 0) < 600) break;
+      p.chatAt = now;
+      room.broadcast({ t: 'chat', id: client.id, name: p.name, text });
       break;
     }
     case 'emote': {

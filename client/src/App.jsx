@@ -11,6 +11,7 @@ import { touchStore } from './game/input.js';
 import { Bones, Icon, Portrait, WeaponIcon } from './ui/common.jsx';
 import { netState, detectMode } from './game/net.js';
 import { TitleScreen } from './ui/Title.jsx';
+import { Social } from './ui/Social.jsx';
 import { DOG_MAP } from '../../shared/data/dogs.js';
 import { WEAPON_MAP } from '../../shared/data/weapons.js';
 import { frameURL } from './game/atlas.js';
@@ -51,6 +52,7 @@ export default function App() {
       {screen === 'hub' && <HubOverlay isTouch={isTouch} />}
       {screen === 'game' && <Hud engine={engineRef.current} />}
       <TouchControls engine={engineRef.current} />
+      {(screen === 'hub' || screen === 'game') && <Social engine={engineRef.current} />}
       {(screen === 'hub' || screen === 'game') && <Menus engine={engineRef.current} />}
       <Banner />
       <Toasts />
@@ -142,7 +144,7 @@ function HubOverlay({ isTouch }) {
           {isTouch ? <>Toque para entrar: <b>{prompt.name}</b></> : <>Pressione <b>E</b> (ou clique) para entrar: <b>{prompt.name}</b></>}
         </button>
       )}
-      {!menu && !isTouch && <div className="hub-hint">Ande pela praça com <b>WASD</b>, entre nas lojas com <b>E</b> e atire nos <b>alvos de treino</b> para testar suas armas!</div>}
+      {!menu && !isTouch && <div className="hub-hint">Ande com <b>WASD</b>, entre nas lojas com <b>E</b>, converse com <b>Enter</b> e <b>clique num jogador</b> para chamá-lo para a party!</div>}
     </>
   );
 }

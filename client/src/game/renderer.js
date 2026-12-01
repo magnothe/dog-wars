@@ -9,14 +9,13 @@ import { RARITIES } from '../../../shared/data/rarity.js';
 import { WEAPON_MAP } from '../../../shared/data/weapons.js';
 import { enemyDef } from '../../../shared/data/cats.js';
 import { sfx, setListener } from './audio.js';
+import { touchStore } from './input.js';
 
 const TAU = Math.PI * 2;
 const idHash = id => { let h = 0; const s = String(id); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); };
 
 // Quadros de morte aproveitáveis de cada folha. null = quadros quebrados na folha -> usa a morte própria do renderizador.
 const DIE_FRAMES = {
-  maine_coon: null,          // a folha só tem 2 quadros e um deles é um recorte errado
-  sphynx: null,              // só sobrou o contorno no recorte
   malhado: [0, 1, 2, 3, 5, 6], // quadro 4 veio em pedaços
   gato_imperial: [1, 2, 3, 4, 5, 6, 7], // quadro 0 tem o texto "DEFEATED"
   rainha: [1, 2, 3, 4],      // quadro 0 tem o texto "DEFEAT"
@@ -34,6 +33,9 @@ export class Renderer {
     this.texts = [];     // números de dano e textos flutuantes
     this.corpses = [];
     this.bubbles = [];   // balões de fala ("MIAU!")
+    this.speech = new Map(); // chat: id do jogador -> { text, t }
+    this.heads = new Map();  // posição (mundo) acima da cabeça de cada jogador no quadro atual
+    this.markerAt = new Map(); // posição (tela) do ícone de aliado fora da tela
     this.lastShot = new Map();
     this.lightCanvas = makeCanvas(16, 16);
     this.mouse = { x: 0, y: 0, down: false };
@@ -66,6 +68,9 @@ export class Renderer {
     else { const k = 1 - Math.exp(-dt * 9); this.cam.x += (tx - this.cam.x) * k; this.cam.y += (ty - this.cam.y) * k; }
     setListener(target.x, target.y);
   }
+
+  // mensagem de chat em cima do pet (id = id do jogador na cena)
+  say(id, text) { this.speech.set(id, { text: String(text), t: Math.min(9, 4 + String(text).length * 0.06) }); }
 
   addShake(v) { if (this.settings.shake) this.shake = Math.min(14, this.shake + v); }
 
@@ -121,7 +126,7 @@ export class Renderer {
         break;
       }
       case 'kill': {
-        this.corpses.push({ type: e.t, x: e.x, y: e.y, t: 0, flip: Math.random() < 0.5, el: e.el, boss: !!(enemyDef(e.t) && enemyDef(e.t).attacks) });
+        this.corpses.push({ type: e.t, x: e.x, y: e.y, t: 0, flip: e.f ? e.f < 0 : Math.random() < 0.5, el: e.el, boss: !!(enemyDef(e.t) && enemyDef(e.t).attacks) });
         this.burst(e.x, e.y, '#f8f0e0', 8, 70, 0.5, 2);
         if (Math.random() < 0.18) { this.bubbles.push({ x: e.x, y: e.y - 18, str: ['MIAU!', 'MIAAAU', 'HSSS!', 'NÃÃO!', 'MRRR...'][Math.floor(Math.random() * 5)], t: 1 }); sfx('meow', { x: e.x, y: e.y, k: 'normal' }); }
         break;
@@ -184,6 +189,8 @@ export class Renderer {
     const cam = { x: camX, y: camY };
     setSnap(Z);
 
+    this.heads.clear();
+    this.markerAt.clear();
     mapView.drawFloor(ctx, cam, vw, vh, time);
     if (opts.extraFloor) opts.extraFloor(ctx, time);
 
@@ -309,7 +316,106 @@ export class Renderer {
       g.addColorStop(0, 'rgba(160,0,0,0)'); g.addColorStop(1, `rgba(160,0,0,${a})`);
       ctx.fillStyle = g; ctx.fillRect(0, 0, this.vw, this.vh);
     }
+    if (opts.allyMarkers) this.drawAllyMarkers(ctx, view, opts, camX, camY, time);
+    this.drawSpeech(ctx, dt, camX, camY);
     if (opts.crosshair) this.drawCrosshair(ctx, dt);
+  }
+
+  // Balões do chat (em pixels de tela, para o texto ficar nítido) presos à cabeça do pet
+  drawSpeech(ctx, dt, camX, camY) {
+    if (!this.speech.size) return;
+    const Z = this.zoom;
+    const fs = Math.round(Math.max(16, Math.min(22, Z * 5.2)));
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.font = `${fs}px 'VT323', monospace`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const maxW = Math.min(260, this.vw * 0.6);
+    for (const [id, b] of this.speech) {
+      b.t -= dt;
+      if (b.t <= 0) { this.speech.delete(id); continue; }
+      const h = this.heads.get(id);
+      if (!h) continue;
+      if (!b.lines || b.fs !== fs) { b.lines = wrapText(ctx, b.text, maxW); b.fs = fs; b.w = Math.max(...b.lines.map(l => ctx.measureText(l).width)); }
+      let sx = (h.x - camX) * Z, sy = (h.y - camY) * Z;
+      if (sx < 0 || sx > this.vw || sy < 0 || sy > this.vh + 20) { // fora da tela: balão vai junto do ícone do aliado
+        const m = this.markerAt.get(id);
+        if (!m) continue;
+        sx = m.x; sy = m.y;
+      }
+      const lh = fs, bw = b.w + 16, bh = b.lines.length * lh + 6;
+      const x = Math.max(bw / 2 + 4, Math.min(this.vw - bw / 2 - 4, sx));
+      const y = Math.max(bh + 12, sy - 8);
+      ctx.globalAlpha = Math.min(1, b.t * 3);
+      ctx.fillStyle = 'rgba(12,6,18,0.92)';
+      roundRect(ctx, x - bw / 2 - 2, y - bh - 2, bw + 4, bh + 4, 7); ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      roundRect(ctx, x - bw / 2, y - bh, bw, bh, 6); ctx.fill();
+      // rabinho apontando para o pet
+      const tx = Math.max(x - bw / 2 + 10, Math.min(x + bw / 2 - 10, sx));
+      ctx.beginPath(); ctx.moveTo(tx - 6, y + 1); ctx.lineTo(tx + 6, y + 1); ctx.lineTo(tx, y + 8); ctx.closePath();
+      ctx.fillStyle = 'rgba(12,6,18,0.92)'; ctx.fill();
+      ctx.beginPath(); ctx.moveTo(tx - 4, y - 1); ctx.lineTo(tx + 4, y - 1); ctx.lineTo(tx, y + 5); ctx.closePath();
+      ctx.fillStyle = '#ffffff'; ctx.fill();
+      ctx.fillStyle = '#1a0e24';
+      b.lines.forEach((l, i) => ctx.fillText(l, x, y - bh + 3 + lh * (i + 0.5) + 1));
+    }
+    ctx.restore();
+  }
+
+  // Ícone dos amigos fora do campo de visão: retrato na borda da tela com seta apontando para eles
+  drawAllyMarkers(ctx, view, opts, camX, camY, time) {
+    const Z = this.zoom;
+    const me = opts.me;
+    // margens: longe do HUD de cima e, no celular, acima dos joysticks/botões de baixo
+    const MX = 46, MT = 76, MB = this.touchActive || touchStore.get().shown ? 180 : 96;
+    for (const p of view.players || []) {
+      if (!p || p.id === opts.meId || p === me) continue;
+      const sx = (p.x - camX) * Z, sy = (p.y - 8 - camY) * Z;
+      if (sx > -10 && sx < this.vw + 10 && sy > -10 && sy < this.vh + 10) continue;
+      const cx = this.vw / 2, cy = (MT + this.vh - MB) / 2;
+      const dx = sx - cx, dy = sy - cy;
+      const k = Math.min((this.vw / 2 - MX) / Math.max(1e-3, Math.abs(dx)), (dy < 0 ? cy - MT : this.vh - MB - cy) / Math.max(1e-3, Math.abs(dy)));
+      const x = cx + dx * k, y = cy + dy * k;
+      const labelUp = y > (MT + this.vh - MB) / 2; // metade de baixo: nome em cima do ícone
+      this.markerAt.set(p.id, { x, y: y - (labelUp ? 44 : 26) });
+      const a = Math.atan2(dy, dx);
+      const down = !!p.down, dead = !!p.dead;
+      const col = dead ? '#808080' : down ? (Math.floor(time * 4) % 2 ? '#ff4040' : '#ffd040') : '#60c8ff';
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = dead ? 0.6 : 0.95;
+      ctx.translate(x, y);
+      // seta
+      ctx.save(); ctx.rotate(a);
+      ctx.beginPath(); ctx.moveTo(32, 0); ctx.lineTo(20, -10); ctx.lineTo(20, 10); ctx.closePath();
+      ctx.fillStyle = '#120a18'; ctx.fill();
+      ctx.beginPath(); ctx.moveTo(29, 0); ctx.lineTo(21.5, -6); ctx.lineTo(21.5, 6); ctx.closePath();
+      ctx.fillStyle = col; ctx.fill();
+      ctx.restore();
+      // retrato redondo
+      const R = 19;
+      ctx.beginPath(); ctx.arc(0, 0, R + 3, 0, TAU); ctx.fillStyle = '#120a18'; ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 0, R + 1.5, 0, TAU); ctx.fillStyle = col; ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 0, R, 0, TAU); ctx.fillStyle = '#2a1a3c'; ctx.fill();
+      const pf = frame(p.dogId, 'portrait', 0);
+      if (pf) {
+        ctx.save(); ctx.beginPath(); ctx.arc(0, 0, R - 1, 0, TAU); ctx.clip();
+        if (dead) ctx.filter = 'grayscale(1)';
+        ctx.imageSmoothingEnabled = true;
+        const s = (R * 2.2) / Math.max(pf.w, pf.h);
+        ctx.drawImage(pf.img, pf.sx, pf.sy, pf.w, pf.h, -pf.w * s / 2, -pf.h * s / 2, pf.w * s, pf.h * s);
+        ctx.restore();
+      }
+      // nome e distância
+      const dist = me ? Math.round(Math.hypot(p.x - me.x, p.y - me.y) / 12) : 0;
+      ctx.font = "16px 'VT323', monospace"; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      const label = `${p.name || ''}${dead ? ' (fora)' : down ? ' CAÍDO!' : ''} • ${dist}m`;
+      const ly = labelUp ? -R - 21 : R + 5;
+      ctx.lineWidth = 3; ctx.strokeStyle = '#120a18'; ctx.strokeText(label, 0, ly);
+      ctx.fillStyle = down ? '#ff9090' : '#ffffff'; ctx.fillText(label, 0, ly);
+      ctx.restore();
+    }
   }
 
   drawLights(view, mapView, cam, amb, opts) {
@@ -624,9 +730,10 @@ export class Renderer {
       ctx.fillStyle = '#60ff80'; ctx.fillRect(x - 11.5, y + 5.8, 23 * (p.reviveP || 0), 1.2);
     }
     // nome e vida dos outros jogadores
+    this.heads.set(p.id, { x, y: y - fh - (!isMe && opts.showNames ? 15 : 4) });
     if (!isMe && opts.showNames) {
       ctx.save(); ctx.translate(x, y - fh - 10); ctx.scale(0.6, 0.6);
-      drawText(ctx, p.name || '', 0, 0, p.connected === 0 ? '#888' : '#80d0ff', 1, '#120a18', 'center');
+      drawText(ctx, p.name || '', 0, 0, p.connected === 0 ? '#888' : p.nameColor || '#80d0ff', 1, '#120a18', 'center');
       ctx.restore();
       if (!p.dead && p.maxHp) {
         ctx.fillStyle = '#120a18'; ctx.fillRect(x - 10, y - fh - 4, 20, 3);
@@ -1038,4 +1145,30 @@ export class Renderer {
     }
     ctx.imageSmoothingEnabled = true;
   }
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.lineTo(x + w - r, y); ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r); ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h); ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r); ctx.quadraticCurveTo(x, y, x + r, y); ctx.closePath();
+}
+
+function wrapText(ctx, text, maxW) {
+  const words = String(text).split(' ');
+  const lines = [];
+  let cur = '';
+  for (let w of words) {
+    while (ctx.measureText(w).width > maxW && w.length > 1) { // palavra enorme: quebra no meio
+      let i = w.length;
+      while (i > 1 && ctx.measureText(w.slice(0, i)).width > maxW) i--;
+      if (cur) { lines.push(cur); cur = ''; }
+      lines.push(w.slice(0, i)); w = w.slice(i);
+    }
+    const t = cur ? cur + ' ' + w : w;
+    if (ctx.measureText(t).width > maxW && cur) { lines.push(cur); cur = w; } else cur = t;
+  }
+  if (cur) lines.push(cur);
+  return lines.slice(0, 4);
 }

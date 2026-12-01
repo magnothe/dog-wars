@@ -8,7 +8,10 @@ export async function loadRGB(file) {
 
 // Pixel "magenta-ish" (fundo das folhas, células e linhas de grade)
 export function isBg(r, g, b, extra, strictMagenta = false) {
-  if (strictMagenta) {
+  if (strictMagenta === 'tight') {
+    // folhas cujo personagem é rosado (ex.: Sphynx): só magenta "puro" (r ≈ b, verde bem baixo) é fundo
+    if (Math.abs(r - b) < 30 && r - g > 85 && b - g > 85) return true;
+  } else if (strictMagenta) {
     if (r > 135 && b > 108 && r - g > 65 && b - g > 48 && b - r < 24) return true;
   } else {
     if (r - g > 55 && b - g > 35 && r > 110 && b > 85 && Math.abs(r - b) < 120) return true;
@@ -23,6 +26,7 @@ export function isBg(r, g, b, extra, strictMagenta = false) {
   return false;
 }
 function isFringe(r, g, b, strict) {
+  if (strict === 'tight') return Math.abs(r - b) < 36 && r - g > 60 && b - g > 60;
   return strict ? (r > 120 && b > 95 && r - g > 45 && b - g > 30 && b - r < 28) : (r - g > 30 && b - g > 15 && r > 90);
 }
 
@@ -32,7 +36,7 @@ export function keyBackground(img, opts = {}) {
   const n = w * h;
   const bg = new Uint8Array(n);
   const st = new Int32Array(n);
-  const strict = !!opts.strictMagenta;
+  const strict = opts.tight ? 'tight' : !!opts.strictMagenta;
   let sp = 0;
   const tryPush = i => {
     if (bg[i]) return;

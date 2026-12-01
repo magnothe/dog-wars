@@ -17,6 +17,9 @@ import { readEnemies, readProjectiles, readPickups, readZones, readAllies, PHASE
 import { ui, toast, banner } from '../state/store.js';
 import { profile, loadout, applyRun, setSetting, pendingClaims, isAdmin } from '../state/profile.js';
 import { netState, on, send, netMode } from './net.js';
+import { startPlaza, plazaState, plazaPos, plazaSendPos, plazaSetStatus, plazaChat, plazaOnline, onPlaza } from './plaza.js';
+import { cleanText } from '../../../shared/net/social.js';
+import { pushChat } from '../state/chat.js';
 
 const STEP = 1 / 60;
 
@@ -40,6 +43,9 @@ export class Engine {
     on('snap', msg => { if (this.scene && this.scene.kind === 'online') this.scene.onSnap(msg); });
     on('over', msg => { if (this.scene && this.scene.kind === 'online') this.scene.onOver(msg); });
     on('hub', msg => { if (this.scene && this.scene.kind === 'hub') this.scene.onHub(msg); });
+    // chat: da praça (lobby) e da sala (party/partida)
+    onPlaza('chat', m => this.onChat('plaza', m));
+    on('chat', m => this.onChat('room', m));
     requestAnimationFrame(t => this.loop(t));
   }
 
@@ -52,6 +58,10 @@ export class Engine {
 
   onKey(k) {
     initAudio();
+    if ((k === 'Enter' || k === 'NumpadEnter') && ['hub', 'game'].includes(ui.get().screen) && !ui.get().menu) {
+      ui.set({ chatOpen: true });
+      return;
+    }
     if (k === 'Escape') {
       const st = ui.get();
       if (st.adminHud) { ui.set({ adminHud: false }); return; }
@@ -82,10 +92,55 @@ export class Engine {
     toast('Modo de tiro: ' + FIRE_LABEL[next], '#80d0ff', 1600);
   }
 
-  onWorldTap(sx, sy) {
+  // Mensagem de chat recebida: entra no histórico e aparece num balão em cima do pet de quem mandou
+  onChat(scope, m) {
+    const sc = this.scene;
+    const inHub = sc && sc.kind === 'hub';
+    if (scope === 'plaza' && !inHub) return; // conversa da praça não atrapalha quem está em partida
+    let key = m.id;
+    if (scope === 'plaza') key = m.id === plazaState.get().myId ? 'me' : 'pz:' + m.id;
+    else if (inHub) key = m.id === netState.get().id ? 'me' : m.id;
+    const mine = key === 'me' || (sc && sc.kind === 'online' && m.id === sc.myId);
+    pushChat({ name: m.name, text: m.text, scope: scope === 'plaza' ? 'lobby' : 'party', mine });
+    this.renderer.say(key, m.text);
+    if (!mine) sfx('click');
+  }
+
+  sendChat(raw) {
+    const text = cleanText(raw);
+    if (!text) return;
+    const sc = this.scene;
+    if (!sc) return;
+    if (sc.kind === 'online') { send({ t: 'chat', text }); return; }
+    if (sc.kind === 'hub') {
+      if (plazaOnline()) { plazaChat(text); return; }
+      if (netState.get().room) { send({ t: 'chat', text }); return; }
+    }
+    // sozinho (partida solo ou sem conexão): só aparece para você
+    pushChat({ name: profile.get().name, text, scope: 'local', mine: true });
+    this.renderer.say('me', text);
+  }
+
+  // Jogador da praça na posição de tela (sx, sy)? (para clicar e convidar)
+  plazaPlayerAt(sx, sy) {
+    const sc = this.scene;
+    if (!sc || sc.kind !== 'hub' || !sc.plazaView) return null;
+    const w = this.renderer.screenToWorld(sx, sy);
+    let best = null, bd = 1e9;
+    for (const p of sc.plazaView) {
+      const dx = w.x - p.x, dy = w.y - (p.y - 8);
+      if (Math.abs(dx) < 13 && dy > -14 && dy < 12) { const d = dx * dx + dy * dy; if (d < bd) { bd = d; best = p; } }
+    }
+    return best;
+  }
+
+  onWorldTap(sx, sy, pointer = 'touch') {
     initAudio();
     const st = ui.get();
     if (st.screen === 'hub' && !st.menu && this.scene && this.scene.kind === 'hub') {
+      const hit = this.plazaPlayerAt(sx, sy);
+      if (hit) { sfx('click'); ui.set({ playerCard: hit.pzId }); return true; }
+      if (pointer !== 'touch') return false;
       const w = this.renderer.screenToWorld(sx, sy);
       for (const b of HUB_BUILDINGS) {
         if (w.x >= b.x - 10 && w.x <= b.x + b.w + 10 && w.y >= b.y - 16 && w.y <= b.y + b.h + 16) {
@@ -99,7 +154,7 @@ export class Engine {
         sfx('click');
         ui.set({ menu: 'play' });
       }
-    } else if (st.screen === 'game' && !st.paused && !st.cards && !st.over && this.scene && this.scene.me) {
+    } else if (pointer === 'touch' && st.screen === 'game' && !st.paused && !st.cards && !st.over && this.scene && this.scene.me) {
       const w = this.renderer.screenToWorld(sx, sy);
       const me = this.scene.me;
       this.input.lastAimAngle = Math.atan2(w.y - (me.y - 6), w.x - me.x);
@@ -122,6 +177,8 @@ export class Engine {
   }
 
   startHub() {
+    startPlaza();
+    plazaSetStatus('hub');
     this.scene = new HubScene(this);
     ui.set({ screen: 'hub', over: null, cards: null, paused: false, hud: null, mode: null, adminHud: false });
     playMusic('lobby');
@@ -129,6 +186,7 @@ export class Engine {
 
   startSolo(mapId, eventId = null) {
     initAudio();
+    plazaSetStatus('game');
     this.scene = new LocalGame(this, mapId, eventId);
     ui.set({ screen: 'game', menu: null, prompt: null, over: null, cards: null, paused: false, mode: 'solo', adminHud: false });
     playMusic('battle');
@@ -136,6 +194,7 @@ export class Engine {
 
   startOnline(msg) {
     initAudio();
+    plazaSetStatus('game');
     this.scene = new OnlineGame(this, msg);
     ui.set({ screen: 'game', menu: null, prompt: null, over: null, cards: null, paused: false, mode: 'online', adminHud: false });
     playMusic('battle');
@@ -419,7 +478,7 @@ class HubScene {
     const { engine, me, map } = this;
     const inp = engine.input;
     const st = ui.get();
-    const busy = !!st.menu || st.screen !== 'hub';
+    const busy = !!st.menu || st.screen !== 'hub' || !!st.playerCard;
     const mv = busy ? { mx: 0, my: 0 } : inp.move();
     engine.renderer.touchActive = inp.isTouch;
     if (inp.isTouch) {
@@ -440,6 +499,7 @@ class HubScene {
       engine.renderer.bubbles.push({ x: me.x, y: me.y - 22, str: 'AU AU!', t: 0.85 });
     }
     const wantFire = !busy && (inp.isTouch ? inp.touchFiring : inp.mouse.down);
+
     me.firing = wantFire;
     movePlayer(me, mv, dt, map, null);
 
@@ -463,11 +523,34 @@ class HubScene {
     const prompt = near ? { id: near.id, name: near.name } : onPad ? { id: 'play', name: 'JOGAR (ESCOLHER ARENA)' } : null;
     if ((prompt && prompt.id) !== (st.prompt && st.prompt.id)) ui.set({ prompt });
     if (!busy && prompt && inp.pressed('KeyE')) { ui.set({ menu: prompt.id }); sfx('click'); }
-    // outros jogadores da sala + recrutas da vila
+    // outros jogadores: todos da praça online (ou, sem praça, só os da sala) + recrutas da vila
     const room = netState.get().room;
     const myNet = netState.get().id;
     const view = { players: [me, ...this.npcs], zones: [], pickups: [], enemies: this.dummies, projectiles: this.shots, allies: [] };
-    if (room) {
+    const pz = plazaState.get();
+    this.plazaView = [];
+    if (pz.status === 'on') {
+      const myPid = profile.get().id;
+      for (const p of pz.players) {
+        if (p.id === pz.myId || p.st !== 'hub' || (p.pid && p.pid === myPid)) continue;
+        const pos = plazaPos.get(p.id);
+        if (!pos) continue;
+        let o = this.others.get('pz:' + p.id);
+        if (!o) { o = { x: pos.x, y: pos.y, vx: 0, vy: 0 }; this.others.set('pz:' + p.id, o); }
+        const k = Math.min(1, dt * 10);
+        o.vx = (pos.x - o.x) * 8; o.vy = (pos.y - o.y) * 8;
+        o.x += (pos.x - o.x) * k; o.y += (pos.y - o.y) * k;
+        const lo = p.look || {};
+        const party = room && p.room === room.code;
+        const vp = { id: 'pz:' + p.id, pzId: p.id, name: (party ? '★ ' : '') + p.name, nameColor: party ? '#60ff90' : '#80d0ff', x: o.x, y: o.y, vx: o.vx, vy: o.vy,
+          dogId: lo.dogId || 'dachshund', skin: lo.skin || 0, hat: lo.hat || 'none', collar: lo.collar, weaponId: lo.weaponId || 'sausage_launcher', wl: lo.wl || 1,
+          facing: pos.f || 1, moving: !!pos.m, aim: (pos.f || 1) < 0 ? Math.PI : 0, buffs: {}, hp: 1, maxHp: 0 };
+        view.players.push(vp);
+        this.plazaView.push(vp);
+      }
+      plazaSendPos(me.x, me.y, me.facing < 0 ? -1 : 1, me.moving ? 1 : 0);
+    } else plazaSendPos(me.x, me.y, me.facing < 0 ? -1 : 1, me.moving ? 1 : 0);
+    if (room && pz.status !== 'on') {
       for (const p of room.players) {
         if (p.id === myNet) continue;
         let o = this.others.get(p.id);
@@ -480,9 +563,13 @@ class HubScene {
         view.players.push({ id: p.id, name: p.name, x: o.x, y: o.y, vx: o.vx || 0, vy: o.vy || 0, dogId: lo.dogId, skin: lo.skin, hat: lo.hat, collar: lo.collar, weaponId: lo.weaponId, wl: lo.weaponLevel,
           facing: o.facing || 1, moving: !!o.moving, aim: (o.facing || 1) < 0 ? Math.PI : 0, connected: p.connected ? 1 : 0, buffs: {} });
       }
+    }
+    if (room) {
       this.sendT -= dt;
       if (this.sendT <= 0) { this.sendT = 0.1; send({ t: 'hub', x: Math.round(me.x), y: Math.round(me.y), f: me.facing, m: me.moving ? 1 : 0 }); }
     }
+    // mouse em cima de outro jogador: destaca (clique para convidar)
+    const hover = !busy && !inp.isTouch ? engine.plazaPlayerAt(inp.mouse.x, inp.mouse.y) : null;
     engine.renderer.mouse = { ...inp.mouse };
     engine.renderer.follow(me, map, dt, false);
     const time = engine.time;
@@ -513,6 +600,11 @@ class HubScene {
             drawText(ctx, useTouchHint ? 'TOQUE P/ ENTRAR' : '[E] ENTRAR', 0, 0, '#ffd040', 1, '#120a18', 'center');
             ctx.restore();
           }
+        }
+        if (hover) {
+          ctx.save(); ctx.translate(hover.x, hover.y + 9); ctx.scale(0.6, 0.6);
+          drawText(ctx, 'CLIQUE P/ CONVIDAR', 0, 0, '#ffd040', 1, '#120a18', 'center');
+          ctx.restore();
         }
         ctx.save(); ctx.translate(pad.x, pad.y - 26 + Math.sin(time * 4) * 1.5); ctx.scale(0.85, 0.85);
         drawText(ctx, onPad ? (useTouchHint ? 'TOQUE P/ JOGAR!' : '[E] JOGAR!') : '★ ARENA ★', 0, 0, onPad ? '#ffd040' : '#ffe0a0', 1, '#120a18', 'center');
@@ -790,7 +882,7 @@ class OnlineGame {
     engine.renderer.mouse = { ...inp.mouse };
     engine.renderer.follow(me, map, dt, false, look);
     const amb = Math.max(this.mapDef.ambient, (this.event && this.event.mods.ambient) || 0);
-    engine.renderer.draw(view, this.mapView, { dt, time: engine.time, me, meId: this.myId, showNames: profile.get().settings.showNames, crosshair: !blocked, ambient: amb, storm: view.storm, lowHp: me.maxHp && me.hp / me.maxHp < 0.3 && !me.dead });
+    engine.renderer.draw(view, this.mapView, { dt, time: engine.time, me, meId: this.myId, showNames: profile.get().settings.showNames, crosshair: !blocked, ambient: amb, storm: view.storm, lowHp: me.maxHp && me.hp / me.maxHp < 0.3 && !me.dead, allyMarkers: true });
     engine.hudT -= dt;
     if (engine.hudT <= 0 && L) {
       engine.hudT = 0.08;

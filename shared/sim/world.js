@@ -440,7 +440,7 @@ export class World {
       // morte do chefe derruba os invocados
       for (const o of this.enemies) if (o.summoned && !o.dead) { o.dead = true; this.emit({ type: 'kill', x: o.x, y: o.y, t: o.type }); }
     }
-    this.emit({ type: 'kill', x: e.x, y: e.y, t: e.type, el: e.elite ? 1 : 0, pid: p ? p.id : 0 });
+    this.emit({ type: 'kill', x: e.x, y: e.y, t: e.type, el: e.elite ? 1 : 0, pid: p ? p.id : 0, f: e.facing < 0 ? -1 : 1 });
   }
 
   dropCrate(x, y, luck) {

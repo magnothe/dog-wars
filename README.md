@@ -36,6 +36,14 @@ O cliente detecta sozinho qual modo usar (`/api/health`). Para testar o modo P2P
 - **Conta** (usuário + senha) na tela inicial ou em Configurações: o progresso fica salvo no servidor e pode ser carregado em qualquer computador.
 - **Exportar / importar save**: código de texto ou arquivo `.json`.
 
+## Praça online, chat e convites
+
+- Ao entrar no lobby (Vila Canina) você já aparece para **todo mundo que está com o jogo aberto**, sem precisar criar sala.
+- **Clique num jogador** (ou no nome dele no painel *ONLINE*, à esquerda) e em **CONVIDAR PARA A PARTY**: a sala é criada sozinha e o amigo recebe o convite com ACEITAR / RECUSAR.
+- **Chat**: aperte **Enter** (ou o botão *CHAT*). No lobby a mensagem vai para a praça; na partida, só para a party. A mensagem aparece num balão em cima do pet.
+- Na partida, amigos fora da tela aparecem como um **ícone na borda** com seta, nome e distância (pisca em vermelho se ele caiu).
+- Modo servidor: a praça roda no `server/index.js`. Modo P2P (Vercel/Firebase): o primeiro navegador a pegar o ID fixo da praça no PeerJS repassa as mensagens; se ele sair, outro assume sozinho (`shared/net/plaza.js` + `client/src/game/plaza.js`).
+
 ## Jogar com um amigo
 
 1. Rode o servidor numa máquina que o amigo consiga acessar (mesma rede: `http://SEU-IP:3000`; pela internet: libere/encaminhe a porta ou hospede o servidor).
@@ -58,6 +66,8 @@ O servidor roda a simulação da partida (gatos, tiros, dano, ondas, chefes) e e
 | E | interagir (prédios do lobby, trocar arma de caixas) |
 | F | troca o modo de tiro: Manual → Automático (só atira e mira sozinho quando há gato no alcance) → Sempre |
 | 1 / 2 / 3 | escolher carta de melhoria |
+| Enter | chat |
+| Clique num jogador (lobby) | convidar para a party |
 | ESC | menu/pausa |
 
 ## Estrutura

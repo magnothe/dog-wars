@@ -741,3 +741,52 @@ kbd { font-family: var(--title); font-size: 8px; background: #3a2654; border: 2p
 @media (pointer: coarse) {
   .hud .hud-tl .hud-skill { display: none !important; }
 }
+
+/* ------------------------------------------------------------ social: chat, praça online, convites */
+.chat { position: absolute; left: 12px; bottom: 44px; width: min(430px, 42vw); z-index: 11; display: flex; flex-direction: column; gap: 4px; pointer-events: none; }
+.chat > * { pointer-events: auto; }
+.chat.in-game { bottom: 34px; }
+.chat.touch { left: 50%; transform: translateX(-50%); bottom: 54px; width: min(380px, 44vw); align-items: center; }
+.chat-log { max-height: 34vh; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; pointer-events: none; scrollbar-width: thin; }
+.chat.open .chat-log { pointer-events: auto; background: rgba(12,6,20,.72); border: 2px solid var(--edge); padding: 4px 6px; }
+.chat.touch .chat-log { width: 100%; }
+.chat-line { font-size: 19px; line-height: 1.05; color: #fff; text-shadow: 2px 2px 0 #000, -1px -1px 0 #000; word-break: break-word; transition: opacity .4s; }
+.chat-line b { color: #80d0ff; }
+.chat-line.party b { color: #60ff90; }
+.chat-line.mine b { color: var(--gold); }
+.chat-tag { font-size: 15px; color: #b8a8cc; margin-right: 4px; }
+.chat-line.party .chat-tag { color: #60ff90; }
+.chat-input { display: flex; gap: 4px; width: 100%; }
+.chat-input input { flex: 1; min-width: 0; font-size: 20px; padding: 3px 8px; }
+.chat-send, .chat-open { font-family: var(--title); font-size: 9px; padding: 7px 10px; background: #3a2654; color: #fff; border: 3px solid var(--edge); box-shadow: inset 0 0 0 2px var(--hi); cursor: pointer; }
+.chat-send:hover, .chat-open:hover { background: #5a3a84; color: var(--gold); }
+.chat-open { align-self: flex-start; opacity: .85; }
+.chat.touch .chat-open { align-self: center; }
+
+.online-panel { position: absolute; top: 150px; left: 12px; width: 236px; z-index: 6; padding: 4px; }
+.op-head { display: flex; align-items: center; gap: 8px; width: 100%; background: none; border: 0; color: #fff; font-family: var(--title); font-size: 10px; padding: 6px 4px; cursor: pointer; }
+.op-arrow { margin-left: auto; color: var(--muted); }
+.dot { width: 10px; height: 10px; border-radius: 50%; background: #ff5050; box-shadow: 0 0 0 2px #000; }
+.dot.on { background: #50ff70; }
+.dot.wait { background: #ffd040; animation: glow .6s infinite alternate; }
+.op-list { max-height: 42vh; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; margin-top: 2px; }
+.op-empty { font-size: 17px; color: var(--muted); padding: 2px 4px 4px; }
+.op-row { display: flex; align-items: center; gap: 6px; padding: 3px 5px; background: rgba(255,255,255,.04); border: 2px solid transparent; cursor: pointer; }
+.op-row:hover { border-color: var(--gold); background: rgba(255,208,64,.08); }
+.op-info { display: flex; flex-direction: column; min-width: 0; flex: 1; font-size: 17px; line-height: 1; }
+.op-info b { color: #fff; font-size: 19px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.op-inv { font-family: var(--title); font-size: 14px; color: #60ff90; }
+
+.pcard-back { position: absolute; inset: 0; z-index: 22; display: grid; place-items: center; background: rgba(8,4,14,.45); }
+.pcard { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 22px; min-width: 260px; }
+.pcard .x { position: absolute; top: 6px; right: 6px; background: var(--red); color: #fff; border: 3px solid var(--edge); width: 32px; height: 28px; cursor: pointer; }
+.pcard-info { text-align: center; font-size: 20px; }
+.pcard-info b { font-family: var(--title); font-size: 13px; color: var(--gold); display: block; margin-bottom: 6px; }
+
+.invites { position: absolute; top: 92px; left: 50%; transform: translateX(-50%); z-index: 26; display: flex; flex-direction: column; gap: 6px; width: min(520px, 94vw); }
+.invite { display: flex; align-items: center; gap: 10px; border-color: var(--gold); animation: bob 1.2s infinite; }
+.inv-text { flex: 1; font-size: 20px; }
+.inv-text b { color: var(--gold); }
+.inv-text .note { font-size: 16px; color: var(--muted); }
+.inv-btns { display: flex; flex-direction: column; gap: 4px; }
+@media (max-width: 700px) { .online-panel { width: 180px; } .chat:not(.touch) { width: 60vw; } }

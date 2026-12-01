@@ -246,6 +246,8 @@ export function TouchControls() {
   const narrowViewport = typeof window !== 'undefined' && Math.min(window.innerWidth, window.innerHeight) <= 920;
   const show = touchPref === 'on' || (touchPref === 'auto' && (detected || narrowViewport));
   const active = show && (screen === 'hub' || screen === 'game') && !menu && !paused && !cards && !over && !!engine;
+  // avisa o resto do jogo (chat, ícones de aliados) que os controles de toque estão na tela
+  useEffect(() => { if (touchStore.get().shown !== show) touchStore.set({ shown: show }); }, [show]);
 
   useEffect(() => {
     if (!active && window.dogwars?.input) {
