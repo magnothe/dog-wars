@@ -293,6 +293,29 @@ img.portrait { border: 3px solid var(--edge); background: #241634; image-renderi
 .go-sub { color: var(--muted); text-align: center; max-width: 460px; }
 .go-title.win { color: #ffd040; }
 .go-votes { color: #80d0ff; text-align: center; }
+
+/* Roleta do Risco */
+.roulette-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; justify-content: center; padding: 10px 16px; max-width: 760px;
+  background: rgba(40, 8, 14, .85); border: 2px solid #a01818; border-radius: 10px; box-shadow: 0 0 18px rgba(255, 40, 40, .25); }
+.rb-title { font-family: var(--title); font-size: 13px; color: #ffd040; text-shadow: 2px 2px 0 #000; }
+.rb-info { color: #f0d8d8; font-size: 18px; text-align: center; }
+.rb-boss { color: #ff5050; }
+.roulette-back { position: absolute; inset: 0; background: rgba(8, 4, 14, .78); display: grid; place-items: center; z-index: 20; animation: fadein .2s; }
+.roulette { padding: 20px 24px; display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: min(560px, calc(100vw - 32px)); }
+.wheel-wrap { position: relative; width: 300px; height: 300px; }
+.wheel-pointer { position: absolute; top: -16px; left: 50%; transform: translateX(-50%); z-index: 2; color: #fff; font-size: 30px; text-shadow: 0 2px 0 #000, 0 0 8px #ffd040; }
+.wheel { position: absolute; inset: 0; border-radius: 50%; border: 6px solid #2a1420; box-shadow: 0 0 0 3px #ffd040, 0 0 28px rgba(255, 200, 60, .35), inset 0 0 30px rgba(0, 0, 0, .45); }
+.wheel-label { position: absolute; left: 0; top: 0; width: 100%; height: 100%; display: grid; place-items: center; font-size: 22px; filter: drop-shadow(0 2px 0 #000); pointer-events: none; }
+.wheel-hub { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%; background: #2a1420; border: 3px solid #ffd040; display: grid; place-items: center; font-size: 24px; }
+.wheel-legend { display: flex; flex-direction: column; gap: 3px; font-size: 17px; color: var(--muted); max-height: 170px; overflow: auto; }
+.wheel-legend span { font-family: var(--title); font-size: 10px; }
+.wheel-result { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; animation: fadein .25s; }
+.wheel-result b { font-family: var(--title); font-size: 15px; line-height: 1.4; }
+.wheel-result span { font-size: 20px; color: #fff; }
+.wheel-result.good b { color: #ffd040; }
+.wheel-result.bad b { color: #ff5050; }
+@media (max-width: 600px) { .wheel-wrap { width: 240px; height: 240px; } .wheel-label { font-size: 18px; } }
+
 .go-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; width: 100%; }
 .go-grid div { background: #1a1028; border: 2px solid var(--edge); padding: 6px 10px; display: flex; flex-direction: column; }
 .go-grid span { color: var(--muted); font-size: 17px; } .go-grid b { font-family: var(--title); font-size: 16px; color: var(--gold); }

@@ -1,5 +1,6 @@
 import { DOG_MAP } from '../data/dogs.js';
 import { weaponStats } from '../data/weapons.js';
+import { freshJack } from '../data/gamble.js';
 import { collideCircle, zoneAt } from './mapgen.js';
 
 export const DODGE_TIME = 0.26;
@@ -17,6 +18,9 @@ export function computeStats(p, ev = {}) {
   const raw = p.mods, perm = p.perm || {};
   const m = {};
   for (const k in raw) m[k] = CARD_CAPS[k] !== undefined ? Math.min(raw[k], CARD_CAPS[k]) : raw[k];
+  // prêmios da Roleta do Risco somam por cima dos tetos das cartas
+  const jack = p.jack || {};
+  for (const k in jack) if (k !== 'cdr' && m[k] !== undefined) m[k] += jack[k];
   p.capMods = m;
   const oldMax = p.maxHp || 0;
   p.maxHp = Math.round(dog.hp * (1 + m.hp + (perm.hp || 0) * 0.06) * (ev.hpMul || 1));
@@ -27,12 +31,12 @@ export function computeStats(p, ev = {}) {
   p.rateMul = dog.fireRate * (1 + m.rate + (perm.rate || 0) * 0.04);
   p.rangeMul = 1 + m.range;
   p.weapon = weaponStats(p.weaponId, p.weaponLevel, p.evolved.includes(p.weaponId));
-  p.crit = Math.min(0.6, 0.05 + m.crit + (p.weapon.crit || 0));
+  p.crit = Math.min(0.6 + (jack.crit || 0), 0.05 + m.crit + (p.weapon.crit || 0));
   p.critDmg = 1.75 + m.critDmg;
   p.regen = m.regen + (perm.regen || 0) * 0.3;
   p.luck = m.luck + (perm.luck || 0) * 0.08;
   p.magnet = 42 * (1 + m.magnet + (perm.magnet || 0) * 0.12);
-  p.cdMul = Math.max(0.5, 1 - m.cdr - (perm.cdr || 0) * 0.04);
+  p.cdMul = Math.max(0.5, 1 - m.cdr - (perm.cdr || 0) * 0.04) * (1 - (jack.cdr || 0));
   p.dodgeCdMul = Math.max(0.55, 1 - m.dodgeCdr);
   p.armor = m.armor;
   p.gold = 1 + m.gold + (perm.gold || 0) * 0.08;
@@ -118,5 +122,6 @@ export function newPlayer(id, loadout) {
     down: false, downT: 0, reviveP: 0, dead: false, xp: 0, level: 1, xpNext: 8, pendingPicks: 0, cards: null, taken: [],
     kills: 0, killsByType: {}, dmgDealt: 0, bones: 0, score: 0, abilitiesUsed: 0, dodges: 0, revives: 0, bossKills: 0,
     bosses: 0, queenKills: 0, evolutions: 0, tp: 0, regenAcc: 0, connected: true,
+    jack: freshJack(), spunWave: 0, spins: 0, spinBosses: 0,
   };
 }

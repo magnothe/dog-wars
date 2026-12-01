@@ -4,7 +4,8 @@ import { generateMap, computeFlow, collideCircle, pointBlocked, zoneAt } from '.
 import { MAP_MAP } from '../data/maps.js';
 import { DOG_MAP } from '../data/dogs.js';
 import { WEAPON_MAP, WEAPONS } from '../data/weapons.js';
-import { enemyDef } from '../data/cats.js';
+import { enemyDef, BOSSES } from '../data/cats.js';
+import { GAMBLE_SLICES, GAMBLE_MIN_WAVE, gambleCost } from '../data/gamble.js';
 import { CARDS, CARD_MAP, freshMods } from '../data/upgrades.js';
 import { RARITIES } from '../data/rarity.js';
 import { EVENTS } from '../data/meta.js';
@@ -50,6 +51,7 @@ export class World {
     this.endless = false;  // continuou jogando depois da vitória
     this.votes = new Map();
     this.lastBossHp = { main: 0, mini: 0 };
+    this.gambleBoss = null; // chefe invocado pela Roleta do Risco para a próxima onda
     this.boss = null;
     this.storm = false;
     this.stormT = 30;
@@ -114,6 +116,60 @@ export class World {
     else if (a === 'interact') this.interact(p);
     else if (a === 'card') this.chooseCard(p, arg | 0);
     else if (a === 'victory') this.voteVictory(p, arg === 'continue' ? 'continue' : 'lobby');
+    else if (a === 'gamble') this.spinGamble(p);
+  }
+
+  // ------------------------------------------------------------ Roleta do Risco
+  spinGamble(p) {
+    if (this.phase !== 'cards' || this.wave < GAMBLE_MIN_WAVE || p.dead || p.down) return;
+    if (p.spunWave === this.wave) return;
+    const cost = gambleCost(this.wave);
+    if (p.bones < cost) { this.emit({ type: 'msg', pid: p.id, text: 'Ossinhos insuficientes para girar!', color: '#ff6060' }); return; }
+    p.bones -= cost;
+    p.spunWave = this.wave;
+    p.spins++;
+    const idx = this.rng.weighted(GAMBLE_SLICES.map((s, i) => [i, s.weight]));
+    const sl = GAMBLE_SLICES[idx];
+    const ev = { type: 'gamble', pid: p.id, name: p.name, slice: idx, prize: sl.id, boss: !!sl.boss, cost };
+    const J = p.jack;
+    switch (sl.id) {
+      case 'jackpot': {
+        const w = WEAPON_MAP[p.weaponId];
+        const canEvo = w.evo && !p.evolved.includes(p.weaponId);
+        if (p.weaponLevel >= 5 && !canEvo) { J.dmg += 0.4; J.proj += 1; ev.extra = 'Arma já no máximo: +40% de dano e +1 projétil!'; }
+        else {
+          p.weaponLevel = 5;
+          if (canEvo) { p.evolved.push(p.weaponId); p.evolutions++; }
+        }
+        break;
+      }
+      case 'fury': J.dmg += 0.5; break;
+      case 'multi': J.proj += 1; J.rate += 0.2; break;
+      case 'titan': J.hp += 0.4; J.armor += 0.1; p._healPct = 1; break;
+      case 'storm': J.rate += 0.35; J.cdr = 1 - (1 - J.cdr) * 0.7; break;
+      case 'lucky': J.crit += 0.12; J.critDmg += 0.5; break;
+      case 'pot': p.bones += cost * 3; break;
+      case 'boss': {
+        p.spinBosses++;
+        // no máximo 1 chefe extra por onda; quem tirar CHEFE ganha uma carta comum de consolação
+        if (!this.gambleBoss) { this.gambleBoss = this.pickGambleBoss(this.wave + 1); ev.summoned = true; ev.bossName = enemyDef(this.gambleBoss).name; }
+        const pool = CARDS.filter(c => (c.rarity === 'comum' || c.rarity === 'incomum') && !(c.coopOnly && this.players.length < 2));
+        const c = this.rng.pick(pool);
+        c.apply(p.mods, p); p.taken.push(c.id);
+        ev.consolation = c.name;
+        break;
+      }
+      default: break;
+    }
+    computeStats(p, this.ev);
+    if (p._healPct) { this.healPlayer(p, p.maxHp * p._healPct); p._healPct = 0; }
+    this.emit(ev);
+    this.emit({ type: 'sfx', s: sl.boss ? 'boss' : 'evolve', x: p.x, y: p.y });
+  }
+
+  pickGambleBoss(n) {
+    const pool = BOSSES.filter(b => (n < 10 ? b.mini : !b.mini) && (b.id !== 'rainha' || n >= 25));
+    return this.rng.pick(pool).id;
   }
 
   // ------------------------------------------------------------ vitória (onda 20)
@@ -332,8 +388,11 @@ export class World {
     if (isBoss) {
       // a vida do chefe nunca é menor que a do chefe anterior (a lista de chefes se repete em ciclo)
       const tier = def.mini ? 'mini' : 'main';
-      e.maxHp = Math.max(e.maxHp, Math.round(this.lastBossHp[tier] * (def.mini ? 1.15 : 1.2)));
-      this.lastBossHp[tier] = e.maxHp;
+      if (opts.gamble) e.maxHp = Math.max(e.maxHp, this.lastBossHp[tier]); // chefe da roleta não empurra a vida dos próximos chefes
+      else {
+        e.maxHp = Math.max(e.maxHp, Math.round(this.lastBossHp[tier] * (def.mini ? 1.15 : 1.2)));
+        this.lastBossHp[tier] = e.maxHp;
+      }
     }
     e.hp = e.maxHp;
     if (isBoss) {
@@ -477,7 +536,7 @@ export class World {
       for (const q of this.players) { q.bosses++; if (!def.mini) q.bossKills++; if (e.type === 'rainha') q.queenKills++; }
       this.explodeAt(e.x, e.y, def.mini ? 28 : 40, 0, null, { color: '#ffe0a0' });
       this.emit({ type: 'shake', v: def.mini ? 3 : 5 });
-      if (this.boss === e) this.boss = null;
+      if (this.boss === e) this.boss = this.enemies.find(o => o.boss && !o.dead && o !== e) || null;
       // morte do chefe derruba os invocados
       for (const o of this.enemies) if (o.summoned && !o.dead) { o.dead = true; this.emit({ type: 'kill', x: o.x, y: o.y, t: o.type }); }
     }
@@ -939,6 +998,12 @@ export class World {
       const s = this.farSpawn(135);
       this.spawnEnemy(plan.boss, s.x, s.y);
     }
+    if (this.gambleBoss) {
+      const s = this.farSpawn(135);
+      const b = this.spawnEnemy(this.gambleBoss, s.x, s.y, { gamble: true });
+      this.gambleBoss = null;
+      if (b) this.emit({ type: 'msg', text: `🎰 A ROLETA INVOCOU: ${b.def.name}!`, color: '#ff5050' });
+    }
     // jogadores mortos voltam no início da onda
     for (const p of this.players) if (p.dead || p.down) {
       if (this.alivePlayers().length) this.revivePlayer(p, null, 0.5);
@@ -1137,7 +1202,7 @@ export class World {
       bosses: p.bosses, bossKills: p.bossKills, queenKills: p.queenKills, evolutions: p.evolutions, mapId: this.mapId,
       coop: this.players.length > 1, players: this.players.length, dogId: p.dogId, weaponId: p.weaponId, level: p.level,
       dmgDealt: Math.round(p.dmgDealt), eventId: this.event ? this.event.id : null,
-      won: this.won, endless: this.endless,
+      won: this.won, endless: this.endless, spins: p.spins, spinBosses: p.spinBosses,
     };
   }
 

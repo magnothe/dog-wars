@@ -5,6 +5,7 @@ import { CARD_MAP } from '../../../shared/data/upgrades.js';
 import { WEAPON_MAP, WEAPONS } from '../../../shared/data/weapons.js';
 import { DOG_MAP, DOGS } from '../../../shared/data/dogs.js';
 import { RARITIES } from '../../../shared/data/rarity.js';
+import { GAMBLE_SLICES, GAMBLE_MIN_WAVE, GAMBLE_BOSS_CHANCE, gambleCost } from '../../../shared/data/gamble.js';
 import { Bar, Bones, Btn, Frame, Icon, Portrait, Rarity, WeaponIcon, fmtTime } from './common.jsx';
 import { frameURL, frameCanvas } from '../game/atlas.js';
 import { leaveRoom } from '../game/net.js';
@@ -244,7 +245,91 @@ function Cards({ engine }) {
           );
         })}
       </div>
+      <Roulette engine={engine} hud={hud} />
     </div>
+  );
+}
+
+// ---------------------------------------------------------------- Roleta do Risco
+const SLICE_TOTAL = GAMBLE_SLICES.reduce((a, s) => a + s.weight, 0);
+const SLICE_ANG = (() => { let a = 0; return GAMBLE_SLICES.map(s => { const a0 = a; a += s.weight / SLICE_TOTAL * 360; return [a0, a]; }); })();
+const WHEEL_BG = `conic-gradient(${GAMBLE_SLICES.map((s, i) => `${s.color} ${SLICE_ANG[i][0]}deg ${SLICE_ANG[i][1]}deg`).join(', ')})`;
+const SPIN_MS = 3600;
+
+function Roulette({ engine, hud }) {
+  const gamble = useStore(ui, s => s.gamble);
+  const [open, setOpen] = useState(false);
+  const [rot, setRot] = useState(0);
+  const [phase, setPhase] = useState(() => (gamble && hud && hud.spunWave === hud.wave ? 'done' : 'idle')); // idle -> waiting -> spinning -> done
+  const [seenT, setSeenT] = useState(gamble ? gamble.t : 0);
+  useEffect(() => {
+    if (!gamble || gamble.t === seenT) return;
+    setSeenT(gamble.t);
+    setOpen(true);
+    const [a0, a1] = SLICE_ANG[gamble.slice];
+    const target = a0 + (a1 - a0) * (0.2 + Math.random() * 0.6);
+    setRot(r => r + 360 * 6 + ((((-target - r) % 360) + 360) % 360));
+    setPhase('spinning');
+    const id = setTimeout(() => setPhase('done'), SPIN_MS + 150);
+    return () => clearTimeout(id);
+  }, [gamble, seenT]);
+  if (!hud || hud.wave < GAMBLE_MIN_WAVE || hud.phase !== 'cards') return null;
+  const cost = gambleCost(hud.wave);
+  const spun = hud.spunWave === hud.wave;
+  const poor = hud.bones < cost;
+  const pct = Math.round(GAMBLE_BOSS_CHANCE * 100);
+  const busy = phase === 'waiting' || phase === 'spinning';
+  const spin = () => {
+    if (spun || poor || busy) return;
+    setPhase('waiting');
+    engine.spinGamble();
+    setTimeout(() => setPhase(p => (p === 'waiting' ? 'idle' : p)), 2500);
+  };
+  const res = gamble && gamble.t === seenT ? GAMBLE_SLICES[gamble.slice] : null;
+  const legend = GAMBLE_SLICES.filter((s, i, a) => a.findIndex(o => o.id === s.id) === i);
+  return (
+    <>
+      <div className="roulette-bar">
+        <span className="rb-title">🎰 ROLETA DO RISCO</span>
+        <span className="rb-info">Prêmios muito fortes, mas <b>{pct}%</b> de chance de invocar um <b className="rb-boss">CHEFE</b> na próxima onda</span>
+        <Btn color={spun ? 'blue' : 'red'} small disabled={!spun && poor} onClick={() => setOpen(true)}>
+          {spun ? 'VER RESULTADO' : poor ? <>PRECISA DE <Bones n={cost} /></> : <>APOSTAR <Bones n={cost} /></>}
+        </Btn>
+      </div>
+      {open && (
+        <div className="roulette-back" onClick={e => { if (e.target === e.currentTarget && !busy) setOpen(false); }}>
+          <div className="frame roulette">
+            <div className="go-title win">ROLETA DO RISCO</div>
+            <div className="wheel-wrap">
+              <div className="wheel-pointer">▼</div>
+              <div className="wheel" style={{ background: WHEEL_BG, transform: `rotate(${rot}deg)`, transition: phase === 'spinning' ? `transform ${SPIN_MS}ms cubic-bezier(.12,.7,.12,1)` : 'none' }}>
+                {GAMBLE_SLICES.map((s, i) => {
+                  const mid = (SLICE_ANG[i][0] + SLICE_ANG[i][1]) / 2;
+                  return <span key={i} className="wheel-label" style={{ transform: `rotate(${mid}deg) translateY(-38%) rotate(${-mid}deg)` }}>{s.icon}</span>;
+                })}
+                <div className="wheel-hub">🎰</div>
+              </div>
+            </div>
+            {phase === 'done' && res ? (
+              <div className={'wheel-result ' + (res.boss ? 'bad' : 'good')}>
+                <b>{res.icon} {res.boss ? (gamble.summoned ? `CHEFE! ${gamble.bossName} vem na próxima onda!` : 'CHEFE! (um chefe extra já foi invocado para esta onda)') : res.name}</b>
+                <span>{res.boss ? `Consolação: ${gamble.consolation}` : gamble.extra || res.desc}</span>
+              </div>
+            ) : (
+              <div className="wheel-legend">
+                {legend.map(s => (
+                  <div key={s.id}><span style={{ color: s.color }}>{s.icon} {s.name}</span> {s.boss ? `${pct}% • ganha uma carta de consolação` : `${s.weight}% • ${s.desc}`}</div>
+                ))}
+              </div>
+            )}
+            <div className="go-buttons">
+              {!spun && phase !== 'done' && <Btn color="red" disabled={poor || phase !== 'idle'} onClick={spin}>{phase === 'idle' ? <>GIRAR <Bones n={cost} /></> : 'GIRANDO...'}</Btn>}
+              <Btn color="blue" disabled={busy} onClick={() => setOpen(false)}>{phase === 'done' ? 'OK' : 'VOLTAR ÀS CARTAS'}</Btn>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

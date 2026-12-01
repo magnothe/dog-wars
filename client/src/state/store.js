@@ -25,6 +25,7 @@ export const ui = createStore({
   hud: null,
   cards: null,
   victory: null,
+  gamble: null,
   paused: false,
   over: null,
   banner: null,
