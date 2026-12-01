@@ -3,6 +3,7 @@
 import sharp from 'sharp';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { loadRGB, keyBackground, components, isBg } from './sheetlib.mjs';
 import { SHEETS, DANCE_ANIMS } from './manifest.mjs';
 
@@ -615,6 +616,13 @@ for (let i = 0; i < pages.length; i++) {
   atlas.pages.push(`assets/${name}`);
 }
 atlas.kinds = Object.fromEntries(Object.values(SHEETS).map(e => [e.id, e.kind]));
+// versão para o cache do navegador: muda sempre que alguma imagem do atlas muda (ver client/src/game/atlas.js)
+{
+  const h = crypto.createHash('sha1');
+  for (const p of atlas.pages) h.update(fs.readFileSync(path.join('client/public', p)));
+  h.update(JSON.stringify(atlas.frames));
+  atlas.ver = h.digest('hex').slice(0, 10);
+}
 fs.writeFileSync(OUT_JSON, JSON.stringify(atlas));
 fs.writeFileSync('assets_src/atlas-report.txt', report.join('\n'));
 console.log(`quadros: ${frames.length}, páginas: ${pages.length}`);

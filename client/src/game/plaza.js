@@ -106,6 +106,8 @@ export function startPlaza() {
 
 function reconnect(ms) {
   clearTimeout(retryTimer);
+  // continua tentando (ex.: servidor gratuito do Render "acordando", ~1 min): mostra CONECTANDO, não OFFLINE
+  plazaState.set({ status: 'connecting' });
   retryTimer = setTimeout(() => { if (netMode() === 'p2p') p2pStart(); else netConnect(); }, ms);
 }
 
@@ -116,7 +118,7 @@ function wsStart() {
   netOn('welcome', join);
   netOn('disconnect', () => { resetLocal(); reconnect(3000); });
   if (netState.get().status === 'online' && netState.get().id) join();
-  else netConnect();
+  else { plazaState.set({ status: 'connecting' }); netConnect(); }
 }
 
 // ------------------------------------------------------------ modo P2P (líder eleito pelo ID fixo do PeerJS)

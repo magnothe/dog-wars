@@ -5,7 +5,12 @@ import { makeCanvas } from './pixel.js';
 const pages = [];
 let loaded = false;
 
-const ATLAS_VER = 'v5'; // v5: Sphynx visível, morte do Maine Coon em 4 quadros (troque sempre que o atlas mudar: as imagens ficam em cache)
+// Versão das imagens do atlas para o cache do navegador (elas são servidas como "imutáveis" por 1 ano).
+// Calculada sozinha: o build grava o hash das imagens em atlas.json ("ver"); sem ele, usa um hash das
+// posições dos quadros. Assim, sempre que o atlas é refeito, quem já jogou baixa as imagens novas
+// (antes era uma versão manual e, esquecendo de trocar, o jogo misturava imagem velha com posições novas).
+function hashStr(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36); }
+const ATLAS_VER = ATLAS.ver || 'f' + hashStr(JSON.stringify(ATLAS.pages) + JSON.stringify(ATLAS.frames));
 
 export function loadAtlas() {
   return Promise.all(ATLAS.pages.map((src, i) => new Promise((res, rej) => {
