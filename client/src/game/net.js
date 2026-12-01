@@ -9,7 +9,10 @@ import { profile, loadout } from '../state/profile.js';
 // Servidor dedicado (ex.: Render). Com ele configurado, TODOS os links do jogo (Firebase, Vercel...) usam o
 // mesmo servidor de partidas por WebSocket: sem P2P, sem TURN, e a queda de um jogador não derruba a sala.
 //   VITE_SERVER_URL=https://dog-wars.onrender.com
-const SERVER_URL = String(((import.meta && import.meta.env) || {}).VITE_SERVER_URL || '').trim().replace(/\/+$/, '');
+const DEFAULT_SERVER = 'https://dog-wars.onrender.com';
+const isLocal = typeof location !== 'undefined' && /^(localhost|127\.|192\.168\.|10\.)/.test(location.hostname);
+// em qualquer link publicado (Firebase, Vercel, Render) todos usam o MESMO servidor; rodando local, usa o servidor local
+const SERVER_URL = String(((import.meta && import.meta.env) || {}).VITE_SERVER_URL || (isLocal ? '' : DEFAULT_SERVER)).trim().replace(/\/+$/, '');
 export const dedicatedServer = () => SERVER_URL;
 
 export const netState = createStore({ status: 'offline', id: null, room: null, error: null, ping: 0, mode: null, host: false, reconnecting: null });
