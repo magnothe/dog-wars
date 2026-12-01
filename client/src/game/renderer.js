@@ -90,13 +90,15 @@ export class Renderer {
     }
   }
 
+  // Explosão simples: sprite pequeno/médio (sem cogumelo), poucas faíscas e um clarão discreto
   explosion(x, y, r, color, dust) {
-    const anim = r > 55 ? 'expl_n' : r > 32 ? 'expl_m' : 'expl_s';
-    if (dust) this.sprite('fx2', 'dust', x, y, { w: r * 2.2, dur: 0.5, ay: 0.7 });
-    else this.sprite('fx', anim, x, y, { w: r * (anim === 'expl_n' ? 2.4 : 2.1), dur: anim === 'expl_n' ? 0.9 : 0.5, ay: anim === 'expl_n' ? 0.8 : 0.55 });
-    this.burst(x, y, color || '#ffa030', Math.min(30, 6 + r / 3), r * 2.2, 0.5, 2);
+    const anim = r > 32 ? 'expl_m' : 'expl_s';
+    const w = Math.min(r * 2, 90);
+    if (dust) this.sprite('fx2', 'dust', x, y, { w: Math.min(r * 2, 90), dur: 0.45, ay: 0.7 });
+    else this.sprite('fx', anim, x, y, { w, dur: 0.45, ay: 0.55 });
+    this.burst(x, y, color || '#ffa030', Math.min(12, 4 + r / 6), Math.min(r * 1.6, 90), 0.4, 1.6);
     this.flashes = (this.flashes || []);
-    this.flashes.push({ x, y, r: r * 2.5, t: 0.25, c: color || '#ffa040' });
+    this.flashes.push({ x, y, r: Math.min(r * 1.3, 70), t: 0.14, c: color || '#ffa040' });
   }
 
   // eventos vindos da simulação
@@ -163,7 +165,7 @@ export class Renderer {
       case 'msg': if (!e.pid || e.pid === meId) { const p = view.players.find(q => q.id === (e.pid || meId)); if (p) this.text(e.text, p.x, p.y - 34, e.color || '#fff', e.big ? 1.4 : 1, 1.8, -10); } break;
       case 'down': sfx('down'); break;
       case 'revived': sfx('revive'); this.burst(e.x, e.y, '#80ffa0', 20, 80, 0.7); this.sprite('fx2', 'st_revive', e.x, e.y - 22, { w: 12, dur: 1 }); break;
-      case 'boss_dead': this.explosion(e.x, e.y, 70, '#ffffff'); break;
+      case 'boss_dead': this.burst(e.x, e.y - 8, '#fff4c0', 10, 60, 0.6, 1.8); break;
       default: break;
     }
   }
@@ -941,8 +943,8 @@ export class Renderer {
     if (pr.owner === 'e' || tier >= 2) {
       const col = pr.owner === 'e' ? (pr.kind === 'orb' ? '#60c0ff' : pr.kind === 'star' ? '#ff60c0' : '#ff5040') : RARITIES[pr.rar].color;
       ctx.globalCompositeOperation = 'lighter';
-      ctx.globalAlpha = pr.owner === 'e' ? 0.55 : 0.35;
-      const r = (pr.r || 3) * 3.2;
+      ctx.globalAlpha = pr.owner === 'e' ? 0.55 : 0.3;
+      const r = Math.min((pr.r || 3) * 3.2, 16); // não cresce junto com ondas/projéteis grandes
       ctx.drawImage(lightSprite(col, 64), x - r, y - r, r * 2, r * 2);
       ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     }
@@ -962,12 +964,14 @@ export class Renderer {
     if (pr.kind === 'orb' && pr.owner === 'e') fi = 1;
     const f = frame(id, anim, fi % Math.max(1, n));
     if (!f) return;
-    const w = ww * Math.max(0.7, (pr.r || 3) / 3) * (pr.kind === 'sonic' ? Math.max(1, pr.r / 3) : 1);
+    // onda sônica cresce só um pouco (antes crescia ao quadrado e cobria a tela)
+    const w = pr.kind === 'sonic' ? Math.min(42, ww * (0.8 + (pr.r || 3) / 12)) : ww * Math.max(0.7, (pr.r || 3) / 3);
     const s = w / f.w;
     ctx.save();
     ctx.translate(x, y);
     if (!animated || pr.kind === 'flame' || pr.kind === 'fart' || pr.kind === 'sonic') ctx.rotate(ang);
     if (pr.kind === 'needle' || pr.kind === 'laser') { ctx.globalCompositeOperation = 'lighter'; }
+    if (pr.kind === 'sonic') ctx.globalAlpha = 0.75;
     if (pr.kind === 'needle' && pr.owner === 'e') ctx.filter = 'hue-rotate(160deg)';
     ctx.drawImage(f.img, f.sx, f.sy, f.w, f.h, -f.w * s / 2, -f.h * s / 2, f.w * s, f.h * s);
     ctx.restore();

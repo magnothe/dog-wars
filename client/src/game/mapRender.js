@@ -3,10 +3,15 @@ import { frame, frameCanvas, has } from './atlas.js';
 import { makeCanvas, shade } from './pixel.js';
 import { drawFrame, setSnap, crispFor } from './art.js';
 
-// pixels do piso pré-renderizado por unidade de mundo: igual ao zoom real da tela (arredondado), assim o piso
-// é desenhado ~1:1 e nunca esticado/borrado. Atualizado pelo Renderer.resize().
+// pixels do piso pré-renderizado por unidade de mundo: EXATAMENTE o zoom da tela, assim o piso é copiado
+// pixel a pixel (1:1) para a tela, sem reamostrar — antes era arredondado e esticado, e ao andar os pixels
+// do chão "tremiam" (aspecto borrado). Atualizado pelo Renderer.resize().
 let RES = 4;
-export function setFloorRes(z) { RES = Math.max(2, Math.min(5, Math.round(z))); }
+let resChangedAt = 0;
+export function setFloorRes(z) {
+  const r = Math.max(1, Math.min(5, z));
+  if (Math.abs(r - RES) > 1e-4) { RES = r; resChangedAt = performance.now(); }
+}
 
 const THEME = {
   park: { set: 'park', floor: ['grass', 'grass', 'grass', 'grass_clover', 'grass_flowers'], tile: 22, path: 'dirt', bg: '#4f9a3c' },
@@ -82,7 +87,8 @@ export class MapView {
     const { map, theme } = this;
     const W = map.w, H = map.h;
     this.res = RES;
-    const c = makeCanvas(W * RES, H * RES);
+    this.tall = [];
+    const c = makeCanvas(Math.ceil(W * RES), Math.ceil(H * RES));
     const ctx = c.getContext('2d');
     // ladrilhos e objetos são ampliados: sem suavização = nítidos
     ctx.imageSmoothingEnabled = false;
@@ -204,10 +210,24 @@ export class MapView {
   drawFloor(ctx, cam, vw, vh, time) {
     const x0 = Math.max(0, cam.x), y0 = Math.max(0, cam.y);
     const x1 = Math.min(this.map.w, cam.x + vw), y1 = Math.min(this.map.h, cam.y + vh);
+    // tela mudou de tamanho: refaz o piso no novo zoom (com uma pequena espera enquanto a janela é redimensionada)
+    if (Math.abs(this.res - RES) > 1e-4 && performance.now() - resChangedAt > 300) this.build();
     const R0 = this.res || RES;
     const prevSmooth = ctx.imageSmoothingEnabled;
     ctx.imageSmoothingEnabled = false;
-    if (x1 > x0 && y1 > y0) ctx.drawImage(this.floor, x0 * R0, y0 * R0, (x1 - x0) * R0, (y1 - y0) * R0, x0, y0, x1 - x0, y1 - y0);
+    const m = ctx.getTransform();
+    if (Math.abs(m.a - R0) < 1e-3 && m.b === 0 && m.c === 0) {
+      // cópia 1:1 em pixels de tela (a câmera já está alinhada a pixels inteiros)
+      const ox = Math.round(m.e), oy = Math.round(m.f);
+      const cw = ctx.canvas.width, ch = ctx.canvas.height;
+      const sx = Math.max(0, -ox), sy = Math.max(0, -oy);
+      const sw = Math.min(this.floor.width, cw - ox) - sx, sh = Math.min(this.floor.height, ch - oy) - sy;
+      if (sw > 0 && sh > 0) {
+        ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(this.floor, sx, sy, sw, sh, sx + ox, sy + oy, sw, sh);
+        ctx.restore();
+      }
+    } else if (x1 > x0 && y1 > y0) ctx.drawImage(this.floor, x0 * R0, y0 * R0, (x1 - x0) * R0, (y1 - y0) * R0, x0, y0, x1 - x0, y1 - y0);
     ctx.imageSmoothingEnabled = prevSmooth;
     for (const z of this.map.zones) {
       if (z.x > cam.x + vw || z.x + z.w < cam.x || z.y > cam.y + vh || z.y + z.h < cam.y) continue;

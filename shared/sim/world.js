@@ -434,8 +434,8 @@ export class World {
     if (e.boss) {
       this.emit({ type: 'boss_dead', name: def.name, x: e.x, y: e.y, mini: !!def.mini });
       for (const q of this.players) { q.bosses++; if (!def.mini) q.bossKills++; if (e.type === 'rainha') q.queenKills++; }
-      this.explodeAt(e.x, e.y, 60, 0, null, { color: '#ffffff', big: true });
-      this.emit({ type: 'shake', v: 14 });
+      this.explodeAt(e.x, e.y, def.mini ? 28 : 40, 0, null, { color: '#ffe0a0' });
+      this.emit({ type: 'shake', v: def.mini ? 3 : 5 });
       if (this.boss === e) this.boss = null;
       // morte do chefe derruba os invocados
       for (const o of this.enemies) if (o.summoned && !o.dead) { o.dead = true; this.emit({ type: 'kill', x: o.x, y: o.y, t: o.type }); }
