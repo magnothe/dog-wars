@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ui, useStore } from '../state/store.js';
 import { profile, setSetting, isAdmin } from '../state/profile.js';
 import { CARD_MAP } from '../../../shared/data/upgrades.js';
@@ -7,11 +7,12 @@ import { DOG_MAP, DOGS } from '../../../shared/data/dogs.js';
 import { RARITIES } from '../../../shared/data/rarity.js';
 import { GAMBLE_SLICES, GAMBLE_MIN_WAVE, GAMBLE_BOSS_CHANCE, gambleCost } from '../../../shared/data/gamble.js';
 import { MODE_MAP, MUTATOR_MAP, kingCost, kingUnlocked, KING_BOSSES } from '../../../shared/data/modes.js';
-import { CATS, BOSS_MAP } from '../../../shared/data/cats.js';
+import { CATS, BOSS_MAP, BOSSES } from '../../../shared/data/cats.js';
 import { synergyHint, SYNERGY_MAP } from '../../../shared/data/synergies.js';
 import { DailyResult } from './Progress.jsx';
 import { Bar, Bones, Btn, Frame, Icon, Portrait, Rarity, WeaponIcon, fmtTime } from './common.jsx';
 import { frameURL, frameCanvas } from '../game/atlas.js';
+import { catArt, weaponArtKey } from '../game/art.js';
 import { leaveRoom } from '../game/net.js';
 import { FIRE_MODES, FIRE_LABEL } from '../game/engine.js';
 
@@ -318,8 +319,86 @@ function KingPanel({ hud }) {
 // ---------------------------------------------------------------- Roleta do Risco
 const SLICE_TOTAL = GAMBLE_SLICES.reduce((a, s) => a + s.weight, 0);
 const SLICE_ANG = (() => { let a = 0; return GAMBLE_SLICES.map(s => { const a0 = a; a += s.weight / SLICE_TOTAL * 360; return [a0, a]; }); })();
-const WHEEL_BG = `conic-gradient(${GAMBLE_SLICES.map((s, i) => `${s.color} ${SLICE_ANG[i][0]}deg ${SLICE_ANG[i][1]}deg`).join(', ')})`;
 const SPIN_MS = 3600;
+const BOSS_SLICES = GAMBLE_SLICES.map((s, i) => (s.boss ? i : -1)).filter(i => i >= 0);
+
+// chefes que a roleta pode invocar na próxima onda (mesma regra de pickGambleBoss em shared/sim/world.js)
+function gambleBossPool(wave) {
+  const n = wave + 1;
+  return BOSSES.filter(b => (n < 10 ? b.mini : !b.mini) && (b.id !== 'rainha' || n >= 25));
+}
+const bossPortrait = id => frameURL(catArt(id).id, 'portrait', 0, 160);
+
+// Imagem real do jogo para cada prêmio (nada de emoji)
+function prizeImage(s, i, hud) {
+  switch (s.id) {
+    case 'jackpot': { const [wid, anim] = weaponArtKey(hud.weaponId, 'mitica'); return frameURL(wid, anim, 0, 160) || frameURL(wid, 'mitica', 0, 160); }
+    case 'boss': { const pool = gambleBossPool(hud.wave); const b = pool[BOSS_SLICES.indexOf(i) % pool.length]; return b ? bossPortrait(b.id) : null; }
+    case 'fury': return frameURL('fx2', 'st_burn', 0, 128);
+    case 'multi': return frameURL('projectiles2', 'rocket', 0, 128);
+    case 'titan': return frameURL('items', 'steak', 0, 128);
+    case 'storm': return frameURL('fx', 'energy', 0, 128);
+    case 'lucky': return frameURL('fx2', 'st_crit', 0, 128);
+    case 'pot': return frameURL('items', 'bone_xl', 0, 128);
+    default: return null;
+  }
+}
+
+const R = 150; // raio da roda (SVG 320x320, centro 160)
+const polar = (deg, r) => { const a = (deg - 90) * Math.PI / 180; return [160 + Math.cos(a) * r, 160 + Math.sin(a) * r]; };
+function slicePath(a0, a1) {
+  const [x0, y0] = polar(a0, R), [x1, y1] = polar(a1, R);
+  return `M160 160 L${x0.toFixed(2)} ${y0.toFixed(2)} A${R} ${R} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)} Z`;
+}
+
+function Wheel({ hud, rot, spinning }) {
+  const hubImg = frameURL('items', 'chest_gold', 0, 128);
+  return (
+    <div className={`wheel-wrap ${spinning ? 'spinning' : ''}`}>
+      <svg className="wheel-pointer" viewBox="0 0 40 46" width="40" height="46">
+        <path d="M4 4 H36 L20 42 Z" fill="#ffd040" stroke="#3a1a08" strokeWidth="4" strokeLinejoin="round" />
+        <path d="M11 9 H29 L20 31 Z" fill="#fff6b0" />
+      </svg>
+      <div className="wheel-lights">
+        {Array.from({ length: 20 }, (_, i) => <span key={i} className={i % 2 ? 'b' : 'a'} style={{ transform: `rotate(${i * 18}deg) translateY(-171px)` }} />)}
+      </div>
+      <svg className="wheel" viewBox="0 0 320 320" style={{ transform: `rotate(${rot}deg)`, transition: spinning ? `transform ${SPIN_MS}ms cubic-bezier(.12,.7,.12,1)` : 'none' }}>
+        <defs>
+          <radialGradient id="wshade" cx="50%" cy="50%" r="50%">
+            <stop offset="55%" stopColor="#fff" stopOpacity="0" />
+            <stop offset="100%" stopColor="#000" stopOpacity="0.35" />
+          </radialGradient>
+          <clipPath id="wclip"><circle cx="160" cy="160" r={R} /></clipPath>
+        </defs>
+        <circle cx="160" cy="160" r={R + 8} fill="#2a1420" stroke="#ffd040" strokeWidth="4" />
+        <g clipPath="url(#wclip)">
+          {GAMBLE_SLICES.map((s, i) => (
+            <path key={i} d={slicePath(SLICE_ANG[i][0], SLICE_ANG[i][1])} fill={s.color} stroke="#1a0a12" strokeWidth="2.5" />
+          ))}
+          <circle cx="160" cy="160" r={R} fill="url(#wshade)" />
+        </g>
+        {GAMBLE_SLICES.map((s, i) => {
+          const [a0, a1] = SLICE_ANG[i];
+          const mid = (a0 + a1) / 2;
+          const arc = (a1 - a0) * Math.PI / 180 * R * 0.66;
+          const sz = Math.max(26, Math.min(50, arc * 0.92));
+          const [cx, cy] = polar(mid, R * 0.66);
+          const src = prizeImage(s, i, hud);
+          if (!src) return null;
+          return (
+            <g key={i} transform={`translate(${cx.toFixed(2)} ${cy.toFixed(2)}) rotate(${mid.toFixed(2)})`}>
+              <circle r={sz * 0.6} fill="rgba(10,4,14,.45)" />
+              <image href={src} x={-sz / 2} y={-sz / 2} width={sz} height={sz} preserveAspectRatio="xMidYMid meet"
+                style={{ imageRendering: s.id === 'boss' ? 'auto' : 'pixelated' }} />
+            </g>
+          );
+        })}
+        <circle cx="160" cy="160" r="30" fill="#2a1420" stroke="#ffd040" strokeWidth="4" />
+        {hubImg && <image href={hubImg} x="138" y="138" width="44" height="44" style={{ imageRendering: 'pixelated' }} />}
+      </svg>
+    </div>
+  );
+}
 
 function Roulette({ engine, hud }) {
   const gamble = useStore(ui, s => s.gamble);
@@ -327,23 +406,37 @@ function Roulette({ engine, hud }) {
   const [rot, setRot] = useState(0);
   const [phase, setPhase] = useState(() => (gamble && hud && hud.spunWave === hud.wave ? 'done' : 'idle')); // idle -> waiting -> spinning -> done
   const [seenT, setSeenT] = useState(gamble ? gamble.t : 0);
+  const seenRef = useRef(gamble ? gamble.t : 0);
+  const timer = useRef(null);
+  // Resultado chegou: gira até a fatia sorteada. O timer fica num ref — antes ele era cancelado pela
+  // própria atualização de estado do efeito e a roleta ficava presa em "girando" (sem poder fechar).
   useEffect(() => {
-    if (!gamble || gamble.t === seenT) return;
+    if (!gamble || gamble.t === seenRef.current) return;
+    seenRef.current = gamble.t;
     setSeenT(gamble.t);
     setOpen(true);
     const [a0, a1] = SLICE_ANG[gamble.slice];
     const target = a0 + (a1 - a0) * (0.2 + Math.random() * 0.6);
     setRot(r => r + 360 * 6 + ((((-target - r) % 360) + 360) % 360));
     setPhase('spinning');
-    const id = setTimeout(() => setPhase('done'), SPIN_MS + 150);
-    return () => clearTimeout(id);
-  }, [gamble, seenT]);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setPhase('done'), SPIN_MS + 150);
+  }, [gamble]);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  // Esc fecha (menos no meio do giro)
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = e => { if (e.key === 'Escape' && phase !== 'spinning') { e.stopPropagation(); setOpen(false); } };
+    addEventListener('keydown', onKey, true);
+    return () => removeEventListener('keydown', onKey, true);
+  }, [open, phase]);
   if (!hud || hud.wave < GAMBLE_MIN_WAVE || hud.phase !== 'cards') return null;
   const cost = gambleCost(hud.wave);
   const spun = hud.spunWave === hud.wave;
   const poor = hud.bones < cost;
   const pct = Math.round(GAMBLE_BOSS_CHANCE * 100);
-  const busy = phase === 'waiting' || phase === 'spinning';
+  const spinning = phase === 'spinning';
+  const busy = phase === 'waiting' || spinning;
   const spin = () => {
     if (spun || poor || busy) return;
     setPhase('waiting');
@@ -351,45 +444,50 @@ function Roulette({ engine, hud }) {
     setTimeout(() => setPhase(p => (p === 'waiting' ? 'idle' : p)), 2500);
   };
   const res = gamble && gamble.t === seenT ? GAMBLE_SLICES[gamble.slice] : null;
-  const legend = GAMBLE_SLICES.filter((s, i, a) => a.findIndex(o => o.id === s.id) === i);
+  const resImg = res && (res.boss && gamble.bossName
+    ? (() => { const b = BOSSES.find(q => q.name === gamble.bossName); return b ? bossPortrait(b.id) : prizeImage(res, gamble.slice, hud); })()
+    : prizeImage(res, gamble.slice, hud));
+  const legend = GAMBLE_SLICES.map((s, i) => [s, i]).filter(([s], i, a) => a.findIndex(([o]) => o.id === s.id) === i);
+  const close = () => { if (!spinning) setOpen(false); };
   return (
     <>
       <div className="roulette-bar">
-        <span className="rb-title">🎰 ROLETA DO RISCO</span>
+        <span className="rb-title">ROLETA DO RISCO</span>
         <span className="rb-info">Prêmios muito fortes, mas <b>{pct}%</b> de chance de invocar um <b className="rb-boss">CHEFE</b> na próxima onda</span>
         <Btn color={spun ? 'blue' : 'red'} small disabled={!spun && poor} onClick={() => setOpen(true)}>
           {spun ? 'VER RESULTADO' : poor ? <>PRECISA DE <Bones n={cost} /></> : <>APOSTAR <Bones n={cost} /></>}
         </Btn>
       </div>
       {open && (
-        <div className="roulette-back" onClick={e => { if (e.target === e.currentTarget && !busy) setOpen(false); }}>
+        <div className="roulette-back" onClick={e => { if (e.target === e.currentTarget) close(); }}>
           <div className="frame roulette">
             <div className="go-title win">ROLETA DO RISCO</div>
-            <div className="wheel-wrap">
-              <div className="wheel-pointer">▼</div>
-              <div className="wheel" style={{ background: WHEEL_BG, transform: `rotate(${rot}deg)`, transition: phase === 'spinning' ? `transform ${SPIN_MS}ms cubic-bezier(.12,.7,.12,1)` : 'none' }}>
-                {GAMBLE_SLICES.map((s, i) => {
-                  const mid = (SLICE_ANG[i][0] + SLICE_ANG[i][1]) / 2;
-                  return <span key={i} className="wheel-label" style={{ transform: `rotate(${mid}deg) translateY(-38%) rotate(${-mid}deg)` }}>{s.icon}</span>;
-                })}
-                <div className="wheel-hub">🎰</div>
-              </div>
-            </div>
+            <Wheel hud={hud} rot={rot} spinning={spinning} />
             {phase === 'done' && res ? (
               <div className={'wheel-result ' + (res.boss ? 'bad' : 'good')}>
-                <b>{res.icon} {res.boss ? (gamble.summoned ? `CHEFE! ${gamble.bossName} vem na próxima onda!` : 'CHEFE! (um chefe extra já foi invocado para esta onda)') : res.name}</b>
-                <span>{res.boss ? `Consolação: ${gamble.consolation}` : gamble.extra || res.desc}</span>
+                {resImg && <img className={res.boss ? 'wr-img boss' : 'wr-img'} src={resImg} alt="" />}
+                <div className="wr-text">
+                  <b>{res.boss ? (gamble.summoned ? `CHEFE! ${gamble.bossName} vem na próxima onda!` : 'CHEFE! (um chefe extra já foi invocado para esta onda)') : res.name}</b>
+                  <span>{res.boss ? `Consolação: ${gamble.consolation}` : gamble.extra || res.desc}</span>
+                </div>
               </div>
             ) : (
               <div className="wheel-legend">
-                {legend.map(s => (
-                  <div key={s.id}><span style={{ color: s.color }}>{s.icon} {s.name}</span> {s.boss ? `${pct}% • ganha uma carta de consolação` : `${s.weight}% • ${s.desc}`}</div>
-                ))}
+                {legend.map(([s, i]) => {
+                  const src = prizeImage(s, i, hud);
+                  return (
+                    <div key={s.id} className="wl-row" style={{ '--c': s.color }}>
+                      {src ? <img src={src} alt="" className={s.boss ? 'boss' : ''} /> : <i />}
+                      <span className="wl-name">{s.name}</span>
+                      <span className="wl-desc">{s.boss ? `${pct}% • ganha uma carta de consolação` : `${s.weight}% • ${s.desc}`}</span>
+                    </div>
+                  );
+                })}
               </div>
             )}
             <div className="go-buttons">
               {!spun && phase !== 'done' && <Btn color="red" disabled={poor || phase !== 'idle'} onClick={spin}>{phase === 'idle' ? <>GIRAR <Bones n={cost} /></> : 'GIRANDO...'}</Btn>}
-              <Btn color="blue" disabled={busy} onClick={() => setOpen(false)}>{phase === 'done' ? 'OK' : 'VOLTAR ÀS CARTAS'}</Btn>
+              <Btn color="blue" disabled={spinning} onClick={close}>{phase === 'done' ? 'OK' : 'VOLTAR ÀS CARTAS'}</Btn>
             </div>
           </div>
         </div>

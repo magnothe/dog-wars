@@ -28,6 +28,8 @@ function ChatBox({ engine }) {
   const screen = useStore(ui, s => s.screen);
   const log = useStore(chatStore, s => s.log);
   const isTouch = useStore(touchStore, t => !!t.shown);
+  // cartas, roleta, pausa e fim de jogo cobrem a tela: o chat sai da frente (a não ser que esteja digitando)
+  const covered = useStore(ui, s => !!(s.cards || s.paused || s.over || s.victory));
   const [text, setText] = useState('');
   const [, tick] = useState(0);
   const inputRef = useRef(null);
@@ -45,6 +47,7 @@ function ChatBox({ engine }) {
     close();
   };
   const hint = screen === 'game' ? 'party' : 'lobby';
+  if (covered && !open) return null;
   return (
     <div className={`chat ${open ? 'open' : ''} ${isTouch ? 'touch' : ''} ${screen === 'game' ? 'in-game' : ''}`}>
       {visible.length > 0 && (
