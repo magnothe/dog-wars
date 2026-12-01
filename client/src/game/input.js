@@ -79,7 +79,7 @@ export class Input {
       this.mouse.y = e.clientY;
       // clique em algo do mundo (ex.: outro jogador no lobby) não vira tiro
       if (e.button === 0 && this.onWorldTap && this.onWorldTap(e.clientX, e.clientY, 'mouse') === true) return;
-      if (e.button === 0) this.mouse.down = true;
+      if (e.button === 0) { this.mouse.down = true; this.edges.add('Mouse0'); }
       if (e.button === 2) this.edges.add('Mouse2');
     });
     addEventListener('pointerup', e => {

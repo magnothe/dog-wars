@@ -337,7 +337,7 @@ function roundRect(ctx, x, y, w, h, r) {
 }
 
 // ---------------------------------------------------------------- layout do lobby (Vila Canina compacta e viva)
-export const HUB_W = 620, HUB_H = 420;
+export const HUB_W = 620, HUB_H = 620;
 export const HUB_BUILDINGS = [
   { id: 'shop', art: 'shop', name: 'LOJA', x: 24, y: 14, w: 108 },
   { id: 'arsenal', art: 'arsenal', name: 'ARSENAL', x: 140, y: 14, w: 104 },
@@ -371,9 +371,12 @@ export function buildHubMap() {
     { kind: 'path', x: cx - 20, y: 106, w: 40, h: 266 },
     { kind: 'path', x: 84, y: 184, w: HUB_W - 168, h: 24 },
     { kind: 'plaza', x: cx - 96, y: 138, w: 192, h: 112, v: 0 },
+    // trilha para o Parquinho (futebol, pista de dança e pega-pega)
+    { kind: 'path', x: cx - 20, y: 370, w: 40, h: 72 },
+    { kind: 'path', x: 30, y: 420, w: HUB_W - 60, h: 20 },
   ];
   // árvores, arbustos, bancos e hidrante ao redor da praça
-  const trees = [[18, 196], [602, 196], [18, 392], [602, 392], [292, 398], [328, 398]];
+  const trees = [[18, 196], [602, 196], [18, 392], [602, 392], [262, 398], [358, 398], [18, 600], [602, 600], [160, 612], [460, 612]];
   for (const [x, y] of trees) obstacles.push({ t: 'circ', s: 'tree', x, y, r: 9, tall: true });
   for (const [x, y] of [[204, 152], [416, 152], [204, 238], [416, 238]]) obstacles.push({ t: 'circ', s: 'bush', x, y, r: 6, tall: false });
   for (const [x, y] of [[150, 146], [446, 146]]) obstacles.push({ t: 'rect', s: 'bench', x, y, w: 24, h: 8, tall: false });
@@ -383,7 +386,7 @@ export function buildHubMap() {
   const decor = [];
   for (let i = 0; i < 42; i++) {
     const x = Math.round(24 + hash(i, 11) * (HUB_W - 48));
-    const y = Math.round(115 + hash(i, 29) * (HUB_H - 135));
+    const y = Math.round(115 + hash(i, 29) * (420 - 135));
     decor.push({ s: 'toy_bone', x, y, v: i % 4 });
   }
 

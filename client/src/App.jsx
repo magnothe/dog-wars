@@ -9,9 +9,11 @@ import { Menus } from './ui/Menus.jsx';
 import { TouchControls } from './ui/TouchControls.jsx';
 import { touchStore } from './game/input.js';
 import { Bones, Icon, Portrait, WeaponIcon } from './ui/common.jsx';
-import { netState, detectMode } from './game/net.js';
+import { netState, detectMode, cancelReconnect, RECONNECT_WINDOW_MS } from './game/net.js';
 import { TitleScreen } from './ui/Title.jsx';
 import { Social } from './ui/Social.jsx';
+import { DancePicker } from './ui/Dance.jsx';
+import { mgState, mgHeart } from './game/minigames.js';
 import { DOG_MAP } from '../../shared/data/dogs.js';
 import { WEAPON_MAP } from '../../shared/data/weapons.js';
 import { frameURL } from './game/atlas.js';
@@ -50,10 +52,13 @@ export default function App() {
       {screen === 'loading' && <Loading error={loadError} />}
       {screen === 'title' && <TitleScreen engine={engineRef.current} />}
       {screen === 'hub' && <HubOverlay isTouch={isTouch} />}
+      {screen === 'hub' && <StagePanel />}
       {screen === 'game' && <Hud engine={engineRef.current} />}
       <TouchControls engine={engineRef.current} />
       {(screen === 'hub' || screen === 'game') && <Social engine={engineRef.current} />}
       {(screen === 'hub' || screen === 'game') && <Menus engine={engineRef.current} />}
+      {(screen === 'hub' || screen === 'game') && <DancePicker engine={engineRef.current} />}
+      <ReconnectOverlay />
       <Banner />
       <Toasts />
     </div>
@@ -99,7 +104,7 @@ function NameScreen({ onDone }) {
 const TOP = [
   ['kennel', 'Cachorros', 'paw'], ['arsenal', 'Armas', 'sword'], ['upgrades', 'Melhorias', 'star'], ['shop', 'Loja', 'coin'],
   ['missions', 'Missões', 'scroll'], ['stats', 'Estatísticas', 'trophy'], ['multiplayer', 'Multiplayer', 'globe'],
-  ['events', 'Eventos', 'clover'], ['customize', 'Salão', 'hat'], ['settings', 'Config.', 'gear'],
+  ['events', 'Eventos', 'clover'], ['season', 'Passe', 'star'], ['clans', 'Matilhas', 'paw'], ['customize', 'Salão', 'hat'], ['settings', 'Config.', 'gear'],
 ];
 
 function HubOverlay({ isTouch }) {
@@ -166,3 +171,37 @@ function Toasts() {
 }
 
 export { toast };
+
+// concurso da pista de dança: perto da pista, dá para mandar corações para quem está dançando
+function StagePanel() {
+  const dancers = useStore(mgState, s => s.stageDancers);
+  const hearts = useStore(mgState, s => s.hearts);
+  if (!dancers || !dancers.length) return null;
+  return (
+    <div className="stage-panel">
+      <b>💃 PISTA DE DANÇA</b> <span>Mande um coração para quem dança melhor!</span>
+      <div>{dancers.map(d => <button key={d.id} onClick={() => { mgHeart(d.id); sfx('click'); }}>❤ {d.name} <i>{(hearts || {})[d.id] || 0}</i></button>)}</div>
+    </div>
+  );
+}
+
+// queda de conexão: tenta voltar sozinho e mostra quanto tempo a vaga ainda fica guardada
+function ReconnectOverlay() {
+  const rc = useStore(netState, s => s.reconnecting);
+  const [, tick] = useState(0);
+  useEffect(() => { if (!rc) return; const t = setInterval(() => tick(x => x + 1), 1000); return () => clearInterval(t); }, [rc]);
+  if (!rc) return null;
+  const left = Math.max(0, Math.ceil((RECONNECT_WINDOW_MS - (Date.now() - rc.since)) / 1000));
+  return (
+    <div className="reconnect-overlay">
+      <div className="frame reconnect-box">
+        <div className="rc-spin">📶</div>
+        <b>CONEXÃO CAIU — RECONECTANDO...</b>
+        <span>Tentativa {rc.attempt} • sala {rc.code}</span>
+        <span>Sua vaga e seu cachorro ficam guardados na partida por mais <b>{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</b>. Não feche o jogo!</span>
+        <span className="note">Dica: se estiver no 4G, tente o Wi-Fi.</span>
+        <button className="btn btn-gray small" onClick={() => cancelReconnect()}>DESISTIR E VOLTAR AO LOBBY</button>
+      </div>
+    </div>
+  );
+}

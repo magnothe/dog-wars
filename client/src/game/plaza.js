@@ -8,6 +8,7 @@ import { profile, loadout } from '../state/profile.js';
 import { netState, netMode, send as netSend, on as netOn, connect as netConnect, createRoom, joinRoom, leaveRoom } from './net.js';
 import { Plaza } from '../../../shared/net/plaza.js';
 import { sfx } from './audio.js';
+import { mgOnMsg, mgBind } from './minigames.js';
 
 export const plazaState = createStore({ status: 'off', myId: null, players: [], leader: false });
 // posições ficam fora do store (mudam várias vezes por segundo e não precisam re-renderizar a interface)
@@ -43,7 +44,7 @@ function psend(msg) { if (transport) transport(msg); }
 // ------------------------------------------------------------ mensagens recebidas
 function onMsg(m) {
   switch (m.t) {
-    case 'pz_welcome': plazaState.set({ status: 'on', myId: m.id }); break;
+    case 'pz_welcome': { plazaState.set({ status: 'on', myId: m.id }); const snd = msg => psend(msg); snd.online = true; mgBind(snd, m.id); break; }
     case 'pz_full': emit('full', m); break;
     case 'pz_roster': {
       const now = performance.now();
@@ -51,7 +52,7 @@ function onMsg(m) {
       for (const p of m.players) {
         ids.add(p.id);
         const o = plazaPos.get(p.id);
-        if (!o) plazaPos.set(p.id, { x: p.x, y: p.y, f: p.f, m: p.m, t: now });
+        if (!o) plazaPos.set(p.id, { x: p.x, y: p.y, f: p.f, m: p.m, d: p.d || 0, t: now });
       }
       for (const id of [...plazaPos.keys()]) if (!ids.has(id)) plazaPos.delete(id);
       plazaState.set({ players: m.players });
@@ -59,11 +60,12 @@ function onMsg(m) {
     }
     case 'pz_p': {
       const o = plazaPos.get(m.id) || {};
-      Object.assign(o, { x: m.x, y: m.y, f: m.f, m: m.m, t: performance.now() });
+      Object.assign(o, { x: m.x, y: m.y, f: m.f, m: m.m, d: m.d || 0, t: performance.now() });
       plazaPos.set(m.id, o);
       break;
     }
     case 'pz_chat': emit('chat', m); break;
+    case 'pz_ball': case 'pz_mg': mgOnMsg(m); break;
     case 'pz_invite': {
       const inv = ui.get().invites || [];
       if (inv.some(i => i.from === m.from)) break;
@@ -77,6 +79,7 @@ function onMsg(m) {
 }
 
 function resetLocal() {
+  mgBind(null, 'me');
   plazaState.set({ status: 'off', myId: null, players: [], leader: false });
   plazaPos.clear();
   transport = null;
@@ -108,7 +111,7 @@ function reconnect(ms) {
 
 // ------------------------------------------------------------ modo WebSocket (servidor Node)
 function wsStart() {
-  for (const t of ['pz_welcome', 'pz_full', 'pz_roster', 'pz_p', 'pz_chat', 'pz_invite', 'pz_answer']) netOn(t, onMsg);
+  for (const t of ['pz_welcome', 'pz_full', 'pz_roster', 'pz_p', 'pz_chat', 'pz_invite', 'pz_answer', 'pz_ball', 'pz_mg']) netOn(t, onMsg);
   const join = () => { transport = netSend; plazaState.set({ status: 'connecting' }); psend(joinMsg()); };
   netOn('welcome', join);
   netOn('disconnect', () => { resetLocal(); reconnect(3000); });
@@ -194,15 +197,15 @@ function joinLeader(Peer) {
 }
 
 // ------------------------------------------------------------ API usada pelo jogo e pela interface
-const lastPos = { x: 0, y: 0, f: 1, m: 0, sent: 0 };
-export function plazaSendPos(x, y, f, m) {
-  x = Math.round(x); y = Math.round(y);
+const lastPos = { x: 0, y: 0, f: 1, m: 0, d: 0, sent: 0 };
+export function plazaSendPos(x, y, f, m, d = 0) {
+  x = Math.round(x); y = Math.round(y); d = d || 0;
   const now = performance.now();
-  const changed = x !== lastPos.x || y !== lastPos.y || f !== lastPos.f || m !== lastPos.m;
+  const changed = x !== lastPos.x || y !== lastPos.y || f !== lastPos.f || m !== lastPos.m || d !== lastPos.d;
   if (!changed && now - lastPos.sent < 4000) return;
-  if (changed && now - lastPos.sent < 140 && m) return;
-  Object.assign(lastPos, { x, y, f, m, sent: now });
-  psend({ t: 'pz_pos', x, y, f, m });
+  if (changed && now - lastPos.sent < 140 && m && d === lastPos.d) return;
+  Object.assign(lastPos, { x, y, f, m, d, sent: now });
+  psend({ t: 'pz_pos', x, y, f, m, d });
 }
 
 export function plazaSetStatus(st) {

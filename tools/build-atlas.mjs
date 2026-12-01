@@ -4,7 +4,7 @@ import sharp from 'sharp';
 import fs from 'node:fs';
 import path from 'node:path';
 import { loadRGB, keyBackground, components, isBg } from './sheetlib.mjs';
-import { SHEETS } from './manifest.mjs';
+import { SHEETS, DANCE_ANIMS } from './manifest.mjs';
 
 const SRC = 'assets_src/sheets';
 const OUT_IMG = 'client/public/assets';
@@ -503,7 +503,17 @@ for (const [, e] of Object.entries(SHEETS)) {
   if (!['dog', 'cat', 'boss'].includes(e.kind)) continue;
   const ref = frameByKey.get(e.id + '/run/0') || frameByKey.get(e.id + '/idle/0');
   const wh = e.kind === 'dog' ? DOG_H[e.id] : catWorldH(e.id);
-  if (ref && wh) charFactor[e.id] = Math.min(1, (wh * PX_PER_UNIT) / ref.h);
+  if (ref && wh && !e.dance) charFactor[e.id] = Math.min(1, (wh * PX_PER_UNIT) / ref.h);
+}
+// Danças: o Gemini desenhou os cachorros maiores que nas folhas originais. Iguala a escala usando um quadro
+// do cachorro em pé de lado (danceRef) contra a corrida original (+8%: em pé é um pouco mais alto que correndo).
+const danceFactor = {};
+for (const [, e] of Object.entries(SHEETS)) {
+  if (!e.dance) continue;
+  const [r, c] = e.danceRef;
+  const ref = frameByKey.get(`${e.id}/${DANCE_ANIMS[r]}/${c}`), run = frameByKey.get(e.id + '/run/0');
+  if (ref && run && charFactor[e.id]) danceFactor[e.id] = Math.min(1, charFactor[e.id] * (run.h * 1.08) / ref.h);
+  else report.push(`${e.id}: sem referência de escala para as danças`);
 }
 const UI_ANIMS = /^(portrait|icon)/;
 const NO_SCALE_WEAPON_ANIMS = new Set(['proj', 'flame', 'explosion', 'explosion2', 'explosion3', 'fx', 'icon', 'evo']);
@@ -570,7 +580,7 @@ for (const fr of frames) {
     for (let i = 3; i < data.length; i += 4) data[i] = data[i] < 128 ? 0 : 255;
     f = { w: f.w * 2, h: f.h * 2, data };
   } else if (!fr.tile && charFactor[id] && !UI_ANIMS.test(anim) && !anim.startsWith('fx_')) {
-    f = await crispScale(f, charFactor[id], true);
+    f = await crispScale(f, anim.startsWith('dance_') ? (danceFactor[id] || charFactor[id]) : charFactor[id], true);
   } else if (!fr.tile && fr.kind === 'weapon' && !NO_SCALE_WEAPON_ANIMS.has(anim)) {
     // a versão em resolução cheia continua para a interface; o jogo usa a "g_" no tamanho da mão do cachorro
     const tw = Math.round(weaponLenFor(id, anim) * 2.6);

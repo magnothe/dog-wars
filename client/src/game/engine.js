@@ -13,13 +13,16 @@ import { DOG_MAP } from '../../../shared/data/dogs.js';
 import { WEAPON_MAP, weaponStats } from '../../../shared/data/weapons.js';
 import { BOSS_MAP } from '../../../shared/data/cats.js';
 import { GAMBLE_SLICES } from '../../../shared/data/gamble.js';
+import { cleanDance } from '../../../shared/data/dances.js';
+import { MODE_MAP, MUTATOR_MAP } from '../../../shared/data/modes.js';
 import { EVENTS } from '../../../shared/data/meta.js';
-import { readEnemies, readProjectiles, readPickups, readZones, readAllies, PHASES } from '../../../shared/sim/snapshot.js';
+import { readEnemies, decorateEnemies, readProjectiles, readPickups, readZones, readAllies, PHASES } from '../../../shared/sim/snapshot.js';
 import { ui, toast, banner } from '../state/store.js';
 import { profile, loadout, applyRun, setSetting, pendingClaims, isAdmin } from '../state/profile.js';
 import { netState, on, send, netMode } from './net.js';
 import { startPlaza, plazaState, plazaPos, plazaSendPos, plazaSetStatus, plazaChat, plazaOnline, onPlaza } from './plaza.js';
 import { cleanText } from '../../../shared/net/social.js';
+import { mgUpdate, mgDrawFloor, mgDrawOverlay } from './minigames.js';
 import { pushChat } from '../state/chat.js';
 
 const STEP = 1 / 60;
@@ -68,6 +71,10 @@ export class Engine {
       if (st.adminHud) { ui.set({ adminHud: false }); return; }
       if (st.screen === 'game' && !st.over) ui.set({ paused: !st.paused });
       else if (st.menu) ui.set({ menu: null });
+    }
+    if (k === 'KeyB') {
+      const st = ui.get();
+      if (['hub', 'game'].includes(st.screen) && !st.menu && !st.paused && !st.cards && !st.over && !st.victory && !st.chatOpen) ui.set({ dancePick: !st.dancePick });
     }
     if (k === 'KeyF' && ui.get().screen === 'game') {
       this.cycleFireMode();
@@ -173,7 +180,7 @@ export class Engine {
 
   startTitle() {
     this.scene = new TitleScene(this);
-    ui.set({ screen: 'title', menu: null, over: null, cards: null, victory: null, gamble: null, paused: false, hud: null, mode: null, prompt: null, adminHud: false });
+    ui.set({ screen: 'title', menu: null, over: null, cards: null, victory: null, gamble: null, dancePick: false, paused: false, hud: null, mode: null, prompt: null, adminHud: false });
     playMusic('lobby');
   }
 
@@ -181,15 +188,16 @@ export class Engine {
     startPlaza();
     plazaSetStatus('hub');
     this.scene = new HubScene(this);
-    ui.set({ screen: 'hub', over: null, cards: null, victory: null, gamble: null, paused: false, hud: null, mode: null, adminHud: false });
+    ui.set({ screen: 'hub', over: null, cards: null, victory: null, gamble: null, dancePick: false, paused: false, hud: null, mode: null, adminHud: false });
     playMusic('lobby');
   }
 
-  startSolo(mapId, eventId = null) {
+  startSolo(mapId, eventId = null, opts = {}) {
     initAudio();
     plazaSetStatus('game');
-    this.scene = new LocalGame(this, mapId, eventId);
-    ui.set({ screen: 'game', menu: null, prompt: null, over: null, cards: null, victory: null, gamble: null, paused: false, mode: 'solo', adminHud: false });
+    this.lastSolo = { mapId, eventId, opts };
+    this.scene = new LocalGame(this, mapId, eventId, opts);
+    ui.set({ screen: 'game', menu: null, prompt: null, over: null, cards: null, victory: null, gamble: null, dancePick: false, paused: false, mode: 'solo', adminHud: false });
     playMusic('battle');
   }
 
@@ -197,12 +205,18 @@ export class Engine {
     initAudio();
     plazaSetStatus('game');
     this.scene = new OnlineGame(this, msg);
-    ui.set({ screen: 'game', menu: null, prompt: null, over: null, cards: null, victory: null, gamble: null, paused: false, mode: 'online', adminHud: false });
+    ui.set({ screen: 'game', menu: null, prompt: null, over: null, cards: null, victory: null, gamble: null, dancePick: false, paused: false, mode: 'online', adminHud: false });
     playMusic('battle');
     if (msg.rejoin) toast('Reconectado à partida!', '#60ff90');
   }
 
   spinGamble() { if (this.scene && this.scene.spinGamble) this.scene.spinGamble(); }
+
+  dance(id) {
+    ui.set({ dancePick: false });
+    const d = cleanDance(id);
+    if (d && this.scene && this.scene.dance) { this.scene.dance(d); sfx('click'); }
+  }
 
   voteVictory(choice) {
     const v = ui.get().victory;
@@ -361,9 +375,11 @@ class HubScene {
     this.me.speed = 102;
   }
 
+  dance(id) { this.me.dance = id; }
+
   onHub(msg) {
     const o = this.others.get(msg.id) || { x: msg.x, y: msg.y };
-    o.tx = msg.x; o.ty = msg.y; o.facing = msg.f; o.moving = msg.m;
+    o.tx = msg.x; o.ty = msg.y; o.facing = msg.f; o.moving = msg.m; o.dance = cleanDance(msg.d);
     this.others.set(msg.id, o);
   }
 
@@ -516,6 +532,7 @@ class HubScene {
       engine.renderer.bubbles.push({ x: me.x, y: me.y - 22, str: 'AU AU!', t: 0.85 });
     }
     const wantFire = !busy && (inp.isTouch ? inp.touchFiring : inp.mouse.down);
+    if (me.dance && (Math.hypot(mv.mx, mv.my) > 0.1 || wantFire || me.dodgeT > 0 || me.jumpT > 0)) me.dance = null;
 
     me.firing = wantFire;
     movePlayer(me, mv, dt, map, null);
@@ -561,12 +578,12 @@ class HubScene {
         const party = room && p.room === room.code;
         const vp = { id: 'pz:' + p.id, pzId: p.id, name: (party ? '★ ' : '') + p.name, nameColor: party ? '#60ff90' : '#80d0ff', x: o.x, y: o.y, vx: o.vx, vy: o.vy,
           dogId: lo.dogId || 'dachshund', skin: lo.skin || 0, hat: lo.hat || 'none', collar: lo.collar, weaponId: lo.weaponId || 'sausage_launcher', wl: lo.wl || 1,
-          facing: pos.f || 1, moving: !!pos.m, aim: (pos.f || 1) < 0 ? Math.PI : 0, buffs: {}, hp: 1, maxHp: 0 };
+          facing: pos.f || 1, moving: !!pos.m, aim: (pos.f || 1) < 0 ? Math.PI : 0, buffs: {}, hp: 1, maxHp: 0, dance: cleanDance(pos.d) };
         view.players.push(vp);
         this.plazaView.push(vp);
       }
-      plazaSendPos(me.x, me.y, me.facing < 0 ? -1 : 1, me.moving ? 1 : 0);
-    } else plazaSendPos(me.x, me.y, me.facing < 0 ? -1 : 1, me.moving ? 1 : 0);
+      plazaSendPos(me.x, me.y, me.facing < 0 ? -1 : 1, me.moving ? 1 : 0, me.dance || 0);
+    } else plazaSendPos(me.x, me.y, me.facing < 0 ? -1 : 1, me.moving ? 1 : 0, me.dance || 0);
     if (room && pz.status !== 'on') {
       for (const p of room.players) {
         if (p.id === myNet) continue;
@@ -578,13 +595,15 @@ class HubScene {
         }
         const lo = p.loadout;
         view.players.push({ id: p.id, name: p.name, x: o.x, y: o.y, vx: o.vx || 0, vy: o.vy || 0, dogId: lo.dogId, skin: lo.skin, hat: lo.hat, collar: lo.collar, weaponId: lo.weaponId, wl: lo.weaponLevel,
-          facing: o.facing || 1, moving: !!o.moving, aim: (o.facing || 1) < 0 ? Math.PI : 0, connected: p.connected ? 1 : 0, buffs: {} });
+          facing: o.facing || 1, moving: !!o.moving, aim: (o.facing || 1) < 0 ? Math.PI : 0, connected: p.connected ? 1 : 0, buffs: {}, gold: !!lo.gold, dance: o.dance || cleanDance(p.hub?.d) });
       }
     }
     if (room) {
       this.sendT -= dt;
-      if (this.sendT <= 0) { this.sendT = 0.1; send({ t: 'hub', x: Math.round(me.x), y: Math.round(me.y), f: me.facing, m: me.moving ? 1 : 0 }); }
+      if (this.sendT <= 0) { this.sendT = 0.1; send({ t: 'hub', x: Math.round(me.x), y: Math.round(me.y), f: me.facing, m: me.moving ? 1 : 0, d: me.dance || 0 }); }
     }
+    // minigames do Parquinho
+    mgUpdate(dt, me, this.plazaView || []);
     // mouse em cima de outro jogador: destaca (clique para convidar)
     const hover = !busy && !inp.isTouch ? engine.plazaPlayerAt(inp.mouse.x, inp.mouse.y) : null;
     engine.renderer.mouse = { ...inp.mouse };
@@ -594,8 +613,9 @@ class HubScene {
     const claims = pendingClaims();
     engine.renderer.draw(view, this.mapView, {
       dt, time, me, meId: 'me', showNames: true, crosshair: !busy && !inp.isTouch,
-      extraFloor: (ctx, t) => drawLaunchPad(ctx, pad, t),
+      extraFloor: (ctx, t) => { drawLaunchPad(ctx, pad, t); mgDrawFloor(ctx, t); },
       overlayWorld: (ctx) => {
+        mgDrawOverlay(ctx, time, id => (id === pz.myId ? me : (this.plazaView || []).find(v => v.pzId === id)));
         for (const d of this.dummies) {
           ctx.save(); ctx.translate(d.x, d.y + 12); ctx.scale(0.65, 0.65);
           drawText(ctx, 'TREINO', 0, 0, '#ffd890', 1, '#120a18', 'center');
@@ -643,11 +663,13 @@ function buildHud(view, me, extra) {
     dodgeCd: me.dodgeCd, dodgeMax: 1.1 * (me.dodgeCdMul || 1),
     wave: view.wave, phase: view.phase, countdown: view.countdown, remaining: view.remaining, killed: view.totalKilled,
     myKills: me.kills, bones: Math.round(me.bones), spunWave: Math.max(me.spunWave || 0, me.sw || 0), score: Math.round(view.score), time: view.time, pend: me.pendingPicks ?? me.pend ?? 0,
-    down: !!me.down, dead: !!me.dead, downT: me.downT, buffs: me.buffs || {},
+    down: !!me.down, dead: !!me.dead, downT: me.downT, buffs: me.buffs || {}, taken: me.tk && me.tk.length ? me.tk : me.taken || [],
     boss: boss ? { name: BOSS_MAP[boss.type]?.name || '', title: BOSS_MAP[boss.type]?.title || '', hp: boss.hp, maxHp: boss.maxHp, phase: boss.phase, armor: boss.armor, type: boss.type } : null,
-    players: view.players.map(p => ({ id: p.id, name: p.name, dogId: p.dogId, hp: Math.round(p.hp), maxHp: p.maxHp, down: !!p.down, dead: !!p.dead, connected: p.connected !== 0 && p.connected !== false, me: p === me })),
+    players: view.players.map(p => ({ id: p.id, name: p.name, rc: p.rc || 0, dogId: p.dogId, hp: Math.round(p.hp), maxHp: p.maxHp, down: !!p.down, dead: !!p.dead, connected: p.connected !== 0 && p.connected !== false, me: p === me })),
     crate: extra.crate, storm: !!view.storm, ping: extra.ping, online: extra.online, mapName: extra.mapName, eventName: extra.eventName,
     fireMode: profile.get().settings.fireMode || 'manual',
+    modeInfo: extra.modeInfo ? { ...extra.modeInfo, house: view.house ? { hp: Math.round(view.house.hp), maxHp: view.house.maxHp } : null,
+      race: extra.modeInfo.mode === 'race' ? view.players.map(p => ({ id: p.id, name: p.name, bones: Math.round(p.bones || 0), me: p === me })).sort((a, b) => b.bones - a.bones) : null } : null,
     godMode: !!(me.godMode || me.god), superDmg: !!(me.superDmg || me.sdmg), noCd: !!(me.noCd || me.nocd),
   };
 }
@@ -713,10 +735,11 @@ function fireControl(engine, me, enemies, map, blocked) {
 
 // ======================================================================= SOLO
 class LocalGame {
-  constructor(engine, mapId, eventId) {
+  constructor(engine, mapId, eventId, opts = {}) {
     this.kind = 'solo';
     this.engine = engine;
-    this.world = new World({ mapId, seed: (Math.random() * 1e9) | 0, eventId });
+    this.opts = opts;
+    this.world = new World({ mapId, seed: opts.seed ?? ((Math.random() * 1e9) | 0), eventId, mode: opts.mode, mutators: opts.mutators });
     this.me = this.world.addPlayer('me', loadout());
     this.mapView = new MapView(this.world.map, this.world.mapDef.layout);
     this.acc = 0;
@@ -729,6 +752,7 @@ class LocalGame {
   chooseCard(i) { this.world.action('me', 'card', i); }
   voteVictory(choice) { this.world.action('me', 'victory', choice); }
   spinGamble() { this.world.action('me', 'gamble'); }
+  dance(id) { this.world.action('me', 'dance', id); }
 
   frame(dt) {
     const { engine, world, me } = this;
@@ -753,6 +777,7 @@ class LocalGame {
     if (world.over && !this.ended) {
       this.ended = true;
       const sum = world.summaryFor(me);
+      if (this.opts.mode === 'daily') sum.daily = this.opts.day;
       const res = applyRun(sum);
       setTimeout(() => ui.set({ over: { summary: sum, result: res, team: null } }), 1200);
     }
@@ -760,16 +785,18 @@ class LocalGame {
       players: world.players, enemies: world.enemies, projectiles: world.projectiles, pickups: world.pickups, zones: world.zones, allies: world.allies,
       wave: world.wave, phase: world.phase, countdown: world.countdown, remaining: world.spawnQueue.reduce((a, q) => a + q.group, 0) + world.enemies.length,
       totalKilled: world.totalKilled, score: world.score, time: world.time, storm: world.storm,
+      house: world.house ? { ...world.house, hit: world.house.hitT > 0 } : null,
+      modeInfo: { mode: world.mode, tl: world.timeLimit ? Math.max(0, world.timeLimit - world.time) : null, mutators: world.mutators, king: null },
       bossInfo: world.boss && !world.boss.dead ? { type: world.boss.type, hp: world.boss.hp, maxHp: world.boss.maxHp, phase: world.boss.phase, armor: world.boss.armor } : null,
     };
     engine.renderer.mouse = { ...inp.mouse };
     engine.renderer.follow(me, world.map, dt, false, look);
-    const amb = Math.max(world.mapDef.ambient, (this.event && this.event.mods.ambient) || 0);
+    const amb = Math.max(world.mapDef.ambient, (this.event && this.event.mods.ambient) || 0, world.ev.ambient || 0);
     engine.renderer.draw(view, this.mapView, { dt: st.paused ? 0 : dt, time: engine.time, me, meId: 'me', showNames: false, crosshair: !blocked, ambient: amb, storm: world.storm, lowHp: me.hp / me.maxHp < 0.3 && !me.dead });
     engine.hudT -= dt;
     if (engine.hudT <= 0) {
       engine.hudT = 0.08;
-      ui.set({ hud: buildHud(view, me, { crate: nearestCrate(world.pickups, me), online: false, mapName: world.mapDef.name, eventName: this.event?.name }) });
+      ui.set({ hud: buildHud(view, me, { crate: nearestCrate(world.pickups, me), online: false, mapName: world.mapDef.name, eventName: this.event?.name, modeInfo: view.modeInfo }) });
     }
     void paused;
   }
@@ -798,7 +825,11 @@ class OnlineGame {
     this.lastTp = null; this.lastDash = null;
     this.ended = false;
     this.event = msg.eventId ? EVENTS.find(e => e.id === msg.eventId) : null;
-    this.view = { players: [this.me], enemies: [], projectiles: [], pickups: [], zones: [], allies: [] };
+    this.mode = msg.mode || 'classic';
+    // Versus: o Rei dos Gatos não tem cachorro; "me" vira só a câmera que ele move pelo mapa
+    this.isKing = !!msg.kingId && msg.kingId === this.myId;
+    if (this.isKing) { this.me.speed = 190; this.me.isCam = true; ui.set({ kingSel: null }); }
+    this.view = { players: this.isKing ? [] : [this.me], enemies: [], projectiles: [], pickups: [], zones: [], allies: [] };
     engine.renderer.follow(this.me, this.map, 0, true);
     engine.renderer.corpses = []; engine.renderer.fx = []; engine.renderer.particles = [];
   }
@@ -809,7 +840,7 @@ class OnlineGame {
     const off = s.t - now;
     this.offset = this.offset === null ? off : this.offset + (off - this.offset) * 0.08;
     if (off > this.offset) this.offset += (off - this.offset) * 0.3;
-    this.snaps.push({ t: s.t, s, E: readEnemies(s.E), A: readAllies(s.A), recv: now });
+    this.snaps.push({ t: s.t, s, E: decorateEnemies(readEnemies(s.E), s.EL), A: readAllies(s.A), recv: now });
     if (this.snaps.length > 30) this.snaps.shift();
     const latest = this.snaps[this.snaps.length - 1];
     this.latest = latest;
@@ -826,6 +857,7 @@ class OnlineGame {
   chooseCard(i) { send({ t: 'act', a: 'card', i }); }
   voteVictory(choice) { send({ t: 'act', a: 'victory', i: choice }); }
   spinGamble() { send({ t: 'act', a: 'gamble' }); }
+  dance(id) { if (this.me.down || this.me.dead) return; this.me.dance = id; send({ t: 'act', a: 'dance', i: id }); }
 
   frame(dt) {
     const { engine, me, map } = this;
@@ -834,15 +866,21 @@ class OnlineGame {
     const L = this.latest;
     const blocked = !!st.paused || !!st.cards || !!st.over || !!st.victory;
     const mv = blocked ? { mx: 0, my: 0 } : inp.move();
-    const { aim, look, firing } = fireControl(engine, me, this.view.enemies, map, blocked);
+    const { aim, look, firing } = this.isKing ? { aim: 0, look: null, firing: false } : fireControl(engine, me, this.view.enemies, map, blocked);
     me.aim = aim;
     me.firing = firing;
+    // Rei dos Gatos: clique no mapa solta o gato escolhido no painel
+    if (this.isKing && !blocked && inp.pressed('Mouse0')) {
+      const sel = ui.get().kingSel;
+      if (sel) { const wp = engine.renderer.screenToWorld(inp.mouse.x, inp.mouse.y); send({ t: 'act', a: 'summon', i: { t: sel.t, boss: !!sel.boss, x: Math.round(wp.x), y: Math.round(wp.y) } }); sfx('click'); if (sel.boss) ui.set({ kingSel: null }); }
+    }
+    if (me.dance && (Math.hypot(mv.mx, mv.my) > 0.1 || firing || me.down || me.dead)) me.dance = null;
     // estado autoritativo do servidor para o meu cachorro
     if (L) {
       const P = L.s.P.find(p => p.id === this.myId);
       if (P) {
         for (const k of ['hp', 'maxHp', 'down', 'dead', 'level', 'xp', 'xpNext', 'bones', 'kills', 'score', 'pend', 'abilityCd', 'abilityMax', 'shieldT', 'jumpT',
-          'vortexT', 'spinT', 'hoseT', 'trailT', 'flashT', 'invulnT', 'downT', 'reviveP', 'weaponId', 'wl', 'ev', 'speed', 'dodgeCdMul', 'buffs', 'dogId', 'skin', 'hat', 'collar', 'name', 'god', 'sdmg', 'nocd', 'sw']) me[k] = P[k];
+          'vortexT', 'spinT', 'hoseT', 'trailT', 'flashT', 'invulnT', 'downT', 'reviveP', 'weaponId', 'wl', 'ev', 'speed', 'dodgeCdMul', 'buffs', 'dogId', 'skin', 'hat', 'collar', 'name', 'god', 'sdmg', 'nocd', 'sw', 'tk']) me[k] = P[k];
         me.down = !!P.down; me.dead = !!P.dead;
         me.weapon = me.weapon || {}; me.weapon.slowMove = WEAPON_MAP[P.weaponId]?.slowMove;
         if (this.lastTp !== null && P.tp !== this.lastTp) { me.x = P.x; me.y = P.y; }
@@ -856,14 +894,14 @@ class OnlineGame {
     const dodgeT = me.dodgeT, dashT = me.dashT;
     tickPlayerTimers(me, dt);
     me.dodgeT = Math.max(0, dodgeT - dt); me.dashT = Math.max(0, dashT - dt);
-    if (!blocked) {
+    if (!blocked && !this.isKing) {
       if (inp.pressed('ShiftLeft') || inp.pressed('ShiftRight') || inp.pressed('Mouse2')) { if (tryDodge(me, mv)) send({ t: 'act', a: 'dodge' }); }
       if (inp.pressed('Space')) send({ t: 'act', a: 'ability' });
       if (inp.pressed('KeyE')) send({ t: 'act', a: 'interact' });
     }
     movePlayer(me, mv, dt, map, { storm: L && L.s.storm });
     this.sendT -= dt;
-    if (this.sendT <= 0) {
+    if (this.sendT <= 0 && !this.isKing) {
       this.sendT = 1 / 30;
       send({ t: 'in', mx: +mv.mx.toFixed(3), my: +mv.my.toFixed(3), aim: +aim.toFixed(3), firing, x: +me.x.toFixed(1), y: +me.y.toFixed(1), vx: Math.round(me.vx), vy: Math.round(me.vy), moving: me.moving });
     }
@@ -893,23 +931,27 @@ class OnlineGame {
         const pb = b.s.P.find(q => q.id === P.id) || P;
         return { ...P, x: p0.x + (pb.x - p0.x) * k, y: p0.y + (pb.y - p0.y) * k };
       });
-      if (!view.players.includes(me)) view.players.push(me);
+      if (!view.players.includes(me) && !this.isKing) view.players.push(me);
       const bi = L.s.boss;
       view.bossInfo = bi;
       if (bi) for (const e of view.enemies) if (e.type === bi.type) { e.phase = bi.phase; e.armor = bi.armor; }
       if (PHASES[L.s.ph] === 'victory' && !ui.get().victory && !this.ended) ui.set({ victory: { wave: L.s.wave, c: 0, l: 0, voters: L.s.P.length, mine: null } });
       view.wave = L.s.wave; view.phase = PHASES[L.s.ph]; view.countdown = L.s.cd; view.remaining = L.s.rem; view.totalKilled = L.s.kl;
       view.score = L.s.sc; view.time = L.s.t; view.storm = L.s.storm;
+      const md = L.s.md || {};
+      view.house = md.h ? { x: md.h[0], y: md.h[1], hp: md.h[2], maxHp: md.h[3], hit: !!md.h[4] } : null;
+      view.modeInfo = { mode: md.m || 'classic', tl: md.tl ?? null, mutators: md.mu || [], king: md.k || null };
     }
     engine.renderer.mouse = { ...inp.mouse };
     engine.renderer.follow(me, map, dt, false, look);
-    const amb = Math.max(this.mapDef.ambient, (this.event && this.event.mods.ambient) || 0);
+    const amb = Math.max(this.mapDef.ambient, (this.event && this.event.mods.ambient) || 0, ...(view.modeInfo?.mutators || []).map(id => MUTATOR_MAP[id]?.mods.ambient || 0));
     engine.renderer.draw(view, this.mapView, { dt, time: engine.time, me, meId: this.myId, showNames: profile.get().settings.showNames, crosshair: !blocked, ambient: amb, storm: view.storm, lowHp: me.maxHp && me.hp / me.maxHp < 0.3 && !me.dead, allyMarkers: true });
     engine.hudT -= dt;
     if (engine.hudT <= 0 && L) {
       engine.hudT = 0.08;
       const roomPlayers = netState.get().room?.players || [];
-      const hud = buildHud(view, me, { crate: nearestCrate(view.pickups, me), ping: netState.get().ping, online: true, mapName: this.mapDef.name, eventName: this.event?.name });
+      const hud = buildHud(view, me, { crate: nearestCrate(view.pickups, me), ping: netState.get().ping, online: true, mapName: this.mapDef.name, eventName: this.event?.name, modeInfo: view.modeInfo });
+      hud.isKing = this.isKing;
       for (const hp of hud.players) { const rp = roomPlayers.find(r => r.id === hp.id); hp.ping = rp ? rp.ping : 0; if (rp) hp.connected = rp.connected; }
       ui.set({ hud });
     }

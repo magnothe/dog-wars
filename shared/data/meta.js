@@ -90,6 +90,25 @@ export const ACHIEVEMENTS = [
   { id: 'abilities_100', name: 'Mestre das Habilidades', desc: 'Use 100 habilidades especiais', stat: 'abilities', goal: 100, reward: 800 },
   { id: 'all_maps', name: 'Turista de Guerra', desc: 'Jogue em todos os 6 mapas', stat: 'mapsPlayed', goal: 6, reward: 2000 },
   { id: 'hour', name: 'Viciado em Ossinho', desc: 'Jogue por 60 minutos no total', stat: 'minutes', goal: 60, reward: 1500 },
+  // troféus de chefe (primeira vitória contra cada um)
+  { id: 'trophy_gato_de_beco', name: '🏆 Troféu: Gato de Beco', desc: 'Derrote o Gato de Beco Gigante', stat: 'kbt:gato_de_beco', goal: 1, reward: 300, trophy: true },
+  { id: 'trophy_persa_gordo', name: '🏆 Troféu: Duque Persa', desc: 'Derrote o Duque Persa', stat: 'kbt:persa_gordo', goal: 1, reward: 300, trophy: true },
+  { id: 'trophy_siames_sombra', name: '🏆 Troféu: Siamês Sombra', desc: 'Derrote o Siamês Sombra', stat: 'kbt:siames_sombra', goal: 1, reward: 300, trophy: true },
+  { id: 'trophy_rei_maine', name: '🏆 Troféu: Rei Maine Coon', desc: 'Derrote o Rei Maine Coon', stat: 'kbt:rei_maine', goal: 1, reward: 600, trophy: true, item: { hat: 'cowboy' } },
+  { id: 'trophy_gato_imperial', name: '🏆 Troféu: Gato Imperial', desc: 'Derrote o Gato Imperial', stat: 'kbt:gato_imperial', goal: 1, reward: 800, trophy: true, item: { hat: 'glasses' } },
+  { id: 'trophy_tanque_felino', name: '🏆 Troféu: Tanque Felino', desc: 'Derrote o Tanque Felino', stat: 'kbt:tanque_felino', goal: 1, reward: 1000, trophy: true, item: { hat: 'chef' } },
+  { id: 'trophy_rainha', name: '👑 Troféu: Rainha dos Gatos', desc: 'Derrote a Rainha dos Gatos', stat: 'kbt:rainha', goal: 1, reward: 1500, trophy: true, item: { hat: 'halo' } },
+  // roleta
+  { id: 'spins_10', name: 'Apostador', desc: 'Gire a Roleta do Risco 10 vezes', stat: 'spins', goal: 10, reward: 400 },
+  { id: 'spins_50', name: 'Viciado na Roleta', desc: 'Gire a Roleta do Risco 50 vezes', stat: 'spins', goal: 50, reward: 1500, item: { dance: 'wiggle' } },
+  { id: 'jackpot_1', name: 'Arma Suprema!', desc: 'Tire a Arma Suprema na roleta', stat: 'jackpots', goal: 1, reward: 500 },
+  { id: 'jackpot_3', name: 'Sortudo Demais', desc: 'Tire a Arma Suprema 3 vezes', stat: 'jackpots', goal: 3, reward: 2000 },
+  { id: 'spinboss_5', name: 'Brincando com Fogo', desc: 'Invoque 5 chefes pela roleta', stat: 'spinBosses', goal: 5, reward: 1200 },
+  // modos
+  { id: 'bossrush_win', name: 'Caçador de Chefes', desc: 'Vença o Modo Chefão', stat: 'bossrushWins', goal: 1, reward: 2000 },
+  { id: 'defense_win', name: 'Guardião da Casinha', desc: 'Vença a Defesa da Casinha', stat: 'defenseWins', goal: 1, reward: 1500 },
+  { id: 'victory_20', name: 'Salvador do Bairro', desc: 'Vença uma partida clássica (onda 20)', stat: 'classicWins', goal: 1, reward: 1500 },
+  { id: 'daily_5', name: 'Rotina de Campeão', desc: 'Jogue 5 Desafios Diários', stat: 'dailyRuns', goal: 5, reward: 1000 },
 ];
 
 // ---------------- Eventos semanais ----------------

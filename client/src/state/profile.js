@@ -21,6 +21,9 @@ import { DOG_MAP, DOGS, DOG_CHALLENGES } from '../../../shared/data/dogs.js';
 import { WEAPON_MAP, WEAPONS, weaponUpgradeCost, WEAPON_MAX_LEVEL } from '../../../shared/data/weapons.js';
 import { PERMS, PERM_MAP, permCost, HATS, HAT_MAP, CHESTS, DUPLICATE_REFUND, MISSION_POOL, ACHIEVEMENTS, currentEvent, weekIndex, dayKey } from '../../../shared/data/meta.js';
 import { MAP_MAP, MAPS } from '../../../shared/data/maps.js';
+import { DANCES, DANCE_MAP, DEFAULT_DANCES } from '../../../shared/data/dances.js';
+import { SEASON_LEVELS, SEASON_XP_PER_LEVEL, SEASON_REWARDS, seasonId, runXp, masteryLevel, MASTERY_XP } from '../../../shared/data/progression.js';
+import { submitDailyRun, setClanMember, cloudUserId } from './firebase.js';
 import { RARITIES } from '../../../shared/data/rarity.js';
 import { makeRng, hashString } from '../../../shared/sim/rng.js';
 
@@ -38,7 +41,7 @@ export function freshProfile() {
     bones: 300,
     dogs: ['dachshund'], dog: 'dachshund', skins: { dachshund: [0] }, skinSel: {},
     weapons: { sausage_launcher: 1, pistol: 1 }, weapon: 'sausage_launcher',
-    perms: {}, hats: ['none'], hat: 'none', collar: '#e03030', maps: ['park'],
+    perms: {}, hats: ['none'], hat: 'none', collar: '#e03030', maps: ['park'], dances: [...DEFAULT_DANCES],
     stats: { kills: 0, killsByType: {}, runs: 0, bestWave: 0, bestWaveByMap: {}, bestScore: 0, bossKills: 0, queenKills: 0, bosses: 0,
       coopRuns: 0, revives: 0, abilities: 0, dodges: 0, minutes: 0, bonesTotal: 0, missionsDone: 0, evolutions: 0, mapsPlayed: 0,
       mapsSet: [], deaths: 0, cards: 0, dmgDealt: 0, dogRuns: {} },
@@ -69,6 +72,7 @@ function applyAdminUnlockToObj(p) {
   p.weapons = Object.fromEntries(WEAPONS.map(w => [w.id, WEAPON_MAX_LEVEL]));
   p.perms = Object.fromEntries(PERMS.map(pm => [pm.id, pm.max]));
   p.hats = HATS.map(h => h.id);
+  p.dances = DANCES.map(d => d.id);
   p.maps = MAPS.map(m => m.id);
   p.achievements = { ...Object.fromEntries(ACHIEVEMENTS.map(a => [a.id, 'claimed'])), ...(p.achievements || {}) };
   p.adminUnlocked = true;
@@ -105,7 +109,7 @@ export function adminResetTestMode() {
     p.bones = 300;
     p.dogs = ['dachshund']; p.dog = 'dachshund'; p.skins = { dachshund: [0] }; p.skinSel = {};
     p.weapons = { sausage_launcher: 1, pistol: 1 }; p.weapon = 'sausage_launcher';
-    p.perms = {}; p.hats = ['none']; p.hat = 'none'; p.maps = ['park'];
+    p.perms = {}; p.hats = ['none']; p.hat = 'none'; p.maps = ['park']; p.dances = [...DEFAULT_DANCES];
     p.daily = f.daily;
     p.adminUnlocked = true; // mantém flag para não auto-sobrescrever até clicar em Desbloquear Tudo
   });
@@ -443,6 +447,20 @@ export function buyHat(id) {
   return true;
 }
 
+// danças: perfis antigos não têm a lista -> começam com as grátis
+export function ownedDances(p = profile.get()) {
+  const own = new Set([...DEFAULT_DANCES, ...(p.dances || [])]);
+  return DANCES.filter(d => own.has(d.id) || !d.price).map(d => d.id);
+}
+
+export function buyDance(id) {
+  const d = DANCE_MAP[id];
+  if (!d || ownedDances().includes(id)) return false;
+  if (profile.get().bones < d.price) return false;
+  update(p => { p.bones -= d.price; p.dances = [...ownedDances(p), id]; });
+  return true;
+}
+
 export function buyMap(id) {
   const m = MAP_MAP[id];
   if (!m || mapUnlocked(id)) return false;
@@ -499,6 +517,7 @@ export function claimMission(i) {
 
 // ------------------------------------------------------------ conquistas
 function achStat(p, stat) {
+  if (stat.startsWith('kbt:')) { const k = stat.slice(4); return Math.max((p.stats.killsByType || {})[k] || 0, (p.stats.bossDefeated || {})[k] || 0); }
   if (stat === 'dogsOwned') return p.dogs.length;
   if (stat === 'weaponsOwned') return Object.keys(p.weapons).length;
   return p.stats[stat] || 0;
@@ -510,7 +529,7 @@ function checkAchievements(p) {
 export function claimAchievement(id) {
   const a = ACHIEVEMENTS.find(x => x.id === id);
   if (!a || profile.get().achievements[id] !== 'ready') return false;
-  update(p => { p.achievements[id] = 'claimed'; p.bones += a.reward; p.stats.bonesTotal += a.reward; });
+  update(p => { p.achievements[id] = 'claimed'; p.bones += a.reward; p.stats.bonesTotal += a.reward; grantItem(p, a.item); });
   return true;
 }
 export function pendingClaims() {
@@ -534,13 +553,44 @@ export function claimEvent() {
   return true;
 }
 
+// ------------------------------------------------------------ progressão (passe, maestria, matilha, diário)
+// tudo num campo só (o save na nuvem tem limite de campos de nível superior)
+export function getProg(p = profile.get()) {
+  const g = p.prog || {};
+  const sid = seasonId();
+  const season = g.season && g.season.id === sid ? g.season : { id: sid, xp: 0, claimed: [] };
+  return { season, mastery: g.mastery || {}, clan: g.clan || null, daily: g.daily || null, goldOn: g.goldOn || {} };
+}
+function setProg(p, fn) { const g = getProg(p); fn(g); p.prog = g; }
+
+function grantItem(p, item) {
+  if (!item) return;
+  if (item.hat && !p.hats.includes(item.hat)) p.hats.push(item.hat);
+  if (item.dance) p.dances = [...new Set([...(p.dances || DEFAULT_DANCES), item.dance])];
+  if (item.bones) { p.bones += item.bones; p.stats.bonesTotal += item.bones; }
+}
+
+export function seasonLevel(p = profile.get()) { return Math.min(SEASON_LEVELS, Math.floor(getProg(p).season.xp / SEASON_XP_PER_LEVEL)); }
+export function claimSeasonReward(lv) {
+  const p0 = profile.get();
+  const g = getProg(p0);
+  if (lv < 1 || lv > SEASON_LEVELS || lv > seasonLevel(p0) || g.season.claimed.includes(lv)) return false;
+  update(p => setProg(p, gg => { gg.season.claimed = [...gg.season.claimed, lv]; grantItem(p, SEASON_REWARDS[lv - 1]); }));
+  return true;
+}
+
+export function masteryOf(dogId, p = profile.get()) { const xp = getProg(p).mastery[dogId] || 0; return { xp, lv: masteryLevel(xp), next: MASTERY_XP[masteryLevel(xp)] ?? null }; }
+export function toggleGoldSkin(dogId) { update(p => setProg(p, g => { g.goldOn = { ...g.goldOn, [dogId]: !g.goldOn[dogId] }; })); }
+
+export function setClanLocal(clan) { update(p => setProg(p, g => { g.clan = clan ? { id: clan.id, name: clan.name, tag: clan.tag } : null; })); }
+
 // ------------------------------------------------------------ fim de partida
 export function applyRun(sum, postCoop = false) {
   const waveBonus = sum.waveCleared * 8;
   const coopBonus = sum.coop ? Math.round((sum.bones + waveBonus) * 0.25) : 0;
   const victoryBonus = sum.won ? 300 : 0;
   const total = Math.round(sum.bones + waveBonus + coopBonus + victoryBonus);
-  const result = { collected: sum.bones, waveBonus, coopBonus, victoryBonus, total, newBest: false, missions: [] };
+  const result = { collected: sum.bones, waveBonus, coopBonus, victoryBonus, total, newBest: false, missions: [], xp: runXp(sum), seasonUp: 0, masteryUp: 0 };
   update(p => {
     const s = p.stats;
     p.bones += total;
@@ -556,6 +606,26 @@ export function applyRun(sum, postCoop = false) {
     s.revives += sum.revives; s.abilities += sum.abilities; s.dodges += sum.dodges; s.cards += sum.cards;
     s.minutes += sum.time / 60; s.evolutions += sum.evolutions; if (!sum.won) s.deaths++; s.dmgDealt += sum.dmgDealt || 0;
     s.dogRuns[sum.dogId] = (s.dogRuns[sum.dogId] || 0) + 1;
+    s.bossDefeated = s.bossDefeated || {}; for (const [k, v] of Object.entries(sum.bossTypes || {})) s.bossDefeated[k] = (s.bossDefeated[k] || 0) + v;
+    s.spins = (s.spins || 0) + (sum.spins || 0); s.jackpots = (s.jackpots || 0) + (sum.jackpots || 0); s.spinBosses = (s.spinBosses || 0) + (sum.spinBosses || 0);
+    if (sum.won && sum.mode === 'bossrush') s.bossrushWins = (s.bossrushWins || 0) + 1;
+    if (sum.won && sum.mode === 'defense') s.defenseWins = (s.defenseWins || 0) + 1;
+    if (sum.won && (!sum.mode || sum.mode === 'classic')) s.classicWins = (s.classicWins || 0) + 1;
+    if (sum.mode === 'daily') s.dailyRuns = (s.dailyRuns || 0) + 1;
+    // passe de temporada e maestria
+    setProg(p, g => {
+      const before = Math.floor(g.season.xp / SEASON_XP_PER_LEVEL);
+      g.season.xp += result.xp;
+      result.seasonUp = Math.min(SEASON_LEVELS, Math.floor(g.season.xp / SEASON_XP_PER_LEVEL)) - Math.min(SEASON_LEVELS, before);
+      if (!sum.king) {
+        const lv0 = masteryLevel(g.mastery[sum.dogId] || 0);
+        g.mastery = { ...g.mastery, [sum.dogId]: (g.mastery[sum.dogId] || 0) + result.xp };
+        const lv1 = masteryLevel(g.mastery[sum.dogId]);
+        result.masteryUp = lv1 - lv0;
+        if (lv0 < 5 && lv1 >= 5) { p.bones += 500; s.bonesTotal += 500; }
+      }
+      if (sum.daily && (!g.daily || g.daily.day !== sum.daily || sum.wave > g.daily.wave || (sum.wave === g.daily.wave && sum.score > g.daily.score))) g.daily = { day: sum.daily, wave: sum.wave, score: sum.score };
+    });
     if (!s.mapsSet.includes(sum.mapId)) s.mapsSet.push(sum.mapId);
     s.mapsPlayed = s.mapsSet.length;
     // missões
@@ -598,6 +668,9 @@ export function applyRun(sum, postCoop = false) {
       coop: !!sum.coop,
     }).catch(() => {});
   }
+  if (sum.daily && cloudUserId()) submitDailyRun({ day: sum.daily, wave: sum.wave, score: sum.score, name: profile.get().name, dog: sum.dogId }).catch(e => console.warn('[diário]', e));
+  const clan = getProg().clan;
+  if (clan && cloudUserId()) { const st = profile.get().stats; setClanMember(clan.id, { name: profile.get().name, bestWave: st.bestWave, score: st.bestScore }).catch(e => console.warn('[matilha]', e)); }
   return result;
 }
 
@@ -624,6 +697,7 @@ export function loadout() {
   return {
     name: p.name || 'Cão', dogId: p.dog, weaponId: p.weapon, weaponLevel: p.weapons[p.weapon] || 1,
     skin: p.skinSel[p.dog] || 0, hat: p.hat, collar: p.collar, perm: { ...p.perms },
+    mastery: masteryLevel(getProg(p).mastery[p.dog] || 0), gold: !!(getProg(p).goldOn || {})[p.dog] && masteryLevel(getProg(p).mastery[p.dog] || 0) >= 10,
   };
 }
 

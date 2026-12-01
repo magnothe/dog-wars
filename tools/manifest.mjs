@@ -296,3 +296,22 @@ export const SHEETS = {
       { box: [892, 435, 988, 529], crop: true, global: true, keepAll: true, noTrim: true },
     ] } },
 };
+
+// ------------------------------------------------------------ danças (folhas geradas no Gemini, 1376x768)
+// 4 fileiras (uma dança cada) x 6 colunas. Pega o maior desenho de cada célula (descarta notinhas/brilhos soltos).
+// danceRef = [fileira, coluna] de um quadro do cachorro em pé de lado: o build usa ele para igualar a escala
+// das danças à da corrida da folha original (o Gemini desenha os cachorros maiores).
+export const DANCE_ANIMS = ['dance_step', 'dance_wiggle', 'dance_point', 'dance_spin'];
+const DANCE_ROWS = [[0, 190], [190, 380], [380, 578], [578, 768]];
+const DANCE_REF = {
+  german_shepherd: [0, 0], husky: [0, 2], dachshund: [3, 5], chihuahua: [0, 1], golden: [0, 0],
+  poodle: [0, 0], rottweiler: [0, 0], border_collie: [0, 0], saint_bernard: [0, 0], bulldog: [0, 0],
+};
+for (const [dog, ref] of Object.entries(DANCE_REF)) {
+  const anims = {};
+  DANCE_ANIMS.forEach((anim, r) => {
+    const [y0, y1] = DANCE_ROWS[r];
+    anims[anim] = Array.from({ length: 6 }, (_, c) => one([Math.round(c * 1376 / 6), y0, Math.round((c + 1) * 1376 / 6), y1]));
+  });
+  SHEETS['dance_' + dog] = { id: dog, kind: 'dog', dance: true, danceRef: ref, anims };
+}

@@ -3,8 +3,7 @@ import { ui, useStore, toast } from '../state/store.js';
 import {
   profile, buyDog, buySkin, buyWeapon, upgradeWeapon, buyPerm, buyHat, buyMap, mapUnlocked, openChest, claimMission, claimAchievement,
   achievementProgress, eventState, claimEvent, setSetting, setName, dogStatus, claimDogChallenge, update, ensureDaily, fetchLeaderboard,
-  isAdmin, adminUnlockAll, adminGiveBones, adminCompleteMissions, adminResetTestMode,
-} from '../state/profile.js';
+  isAdmin, adminUnlockAll, adminGiveBones, adminCompleteMissions, adminResetTestMode, buyDance, ownedDances } from '../state/profile.js';
 import { DOGS, DOG_MAP, DOG_CHALLENGES } from '../../../shared/data/dogs.js';
 import { WEAPONS, WEAPON_MAP, weaponUpgradeCost, WEAPON_MAX_LEVEL, weaponStats } from '../../../shared/data/weapons.js';
 import { PERMS, permCost, HATS, HAT_MAP, CHESTS, ACHIEVEMENTS, EVENTS } from '../../../shared/data/meta.js';
@@ -18,6 +17,10 @@ import { hatURL } from '../game/sprites.js';
 import { frameURL } from '../game/atlas.js';
 import { catArt } from '../game/art.js';
 import { sfx } from '../game/audio.js';
+import { DANCES, DANCE_MAP } from '../../../shared/data/dances.js';
+import { DancePreview } from './Dance.jsx';
+import { ModePicker, DailyPanel, SeasonPass, MasteryBox, Clans } from './Progress.jsx';
+import { MODE_MAP, dailySetup } from '../../../shared/data/modes.js';
 import { netState, connect, createRoom, joinRoom, leaveRoom, setReady, setRoomMap, startRoom, pushLoadout } from '../game/net.js';
 
 const close = () => ui.set({ menu: null });
@@ -36,6 +39,8 @@ export function Menus({ engine }) {
     case 'events': return <Events engine={engine} />;
     case 'customize': return <Salon />;
     case 'play': return <PlayMenu engine={engine} />;
+    case 'season': return <SeasonPass />;
+    case 'clans': return <Clans />;
     case 'settings': return <Settings engine={engine} />;
     case 'admin': return <AdminMenu engine={engine} />;
     default: return null;
@@ -93,6 +98,7 @@ function Kennel() {
             </div>
           </div>
           <p className="desc">{d.desc}</p>
+          {owned && <MasteryBox dogId={d.id} />}
           <Stat label="Vida" value={d.hp} max={maxHp} color="#4ae070" />
           <Stat label="Velocidade" value={d.speed} max={maxSp} color="#40c0ff" />
           <Stat label="Dano" value={d.dmg} max={1.3} color="#ff6060" />
@@ -247,6 +253,7 @@ function Shop() {
   const p = useStore(profile);
   const [tab, setTab] = useState('chests');
   const [selHat, setSelHat] = useState(p.hat || 'none');
+  const [selDance, setSelDance] = useState(DANCES[1]?.id || DANCES[0].id);
   const [reveal, setReveal] = useState(null);
   const [confirm, setConfirm] = useState(null);
   const hatObj = HAT_MAP[selHat] || HATS[0];
@@ -254,7 +261,7 @@ function Shop() {
   const usingHat = p.hat === hatObj.id;
   return (
     <Frame title="LOJA DO SEU ZÉ" onClose={close} wide>
-      <div className="tabs">{[['chests', 'Baús de Armas'], ['hats', 'Chapéus'], ['maps', 'Mapas']].map(([k, l]) => <Btn key={k} small color={tab === k ? 'gold' : 'gray'} onClick={() => setTab(k)}>{l}</Btn>)}<span className="spacer" /><Bones n={p.bones} big /></div>
+      <div className="tabs">{[['chests', 'Baús de Armas'], ['hats', 'Chapéus'], ['dances', 'Danças'], ['maps', 'Mapas']].map(([k, l]) => <Btn key={k} small color={tab === k ? 'gold' : 'gray'} onClick={() => setTab(k)}>{l}</Btn>)}<span className="spacer" /><Bones n={p.bones} big /></div>
       {tab === 'chests' && (
         <div className="row-cards">
           {CHESTS.map(c => {
@@ -319,6 +326,44 @@ function Shop() {
           </div>
         </div>
       )}
+      {tab === 'dances' && (() => {
+        const owned = ownedDances(p);
+        const d = DANCE_MAP[selDance] || DANCES[0];
+        const have = owned.includes(d.id);
+        const skin = p.skinSel[p.dog] || 0;
+        return (
+          <div className="split">
+            <div className="grid hats">
+              {DANCES.map(x => {
+                const hv = owned.includes(x.id);
+                return (
+                  <button key={x.id} className={`tile ${selDance === x.id ? 'sel' : ''} ${hv ? '' : 'locked-soft'}`} onClick={() => { sfx('click'); setSelDance(x.id); }}>
+                    <div className="dance-tile-icon">{x.icon}</div>
+                    <div className="tile-name">{x.name}</div>
+                    {hv ? <div className="stars">{x.price ? 'ADQUIRIDA' : 'GRÁTIS'}</div> : <div className="price-sm"><Bones n={x.price} /></div>}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="detail shop-preview-pane">
+              <DancePreview dogId={p.dog} skin={skin} danceId={d.id} size={200} />
+              <h2>{d.icon} {d.name}</h2>
+              <div className="note">{d.desc} Funciona em todos os seus cachorros. No jogo, aperte <b>B</b> (ou o botão DANÇAR no celular) para escolher a dança; andar ou atirar para de dançar.</div>
+              {have ? (
+                <Btn color="gray" disabled>JÁ É SUA</Btn>
+              ) : (
+                <Btn color="green" disabled={p.bones < d.price} onClick={() => setConfirm({
+                  title: `Comprar ${d.name}`,
+                  subtitle: ' Fica disponível para todos os seus cachorros no lobby, na Praça e nas partidas.',
+                  price: d.price,
+                  preview: <DancePreview dogId={p.dog} skin={skin} danceId={d.id} size={150} />,
+                  run: () => { const ok = buyDance(d.id); buyFx(ok); if (ok) toast(`${d.name} comprada! Aperte B para dançar.`, '#60ff90'); },
+                })}>COMPRAR DANÇA <Bones n={d.price} /></Btn>
+              )}
+            </div>
+          </div>
+        );
+      })()}
       {tab === 'maps' && (
         <div className="row-cards">
           {MAPS.map(m => {
@@ -552,12 +597,15 @@ function Multiplayer() {
           <div className="room-map">
             <b>Mapa:</b>
             {host ? (
-              <select value={room.mapId} onChange={e => setRoomMap(e.target.value, room.eventId)}>
+              <select value={room.mapId} onChange={e => setRoomMap(e.target.value, room.eventId, room.mode, room.mutators)}>
                 {MAPS.map(m => <option key={m.id} value={m.id} disabled={!mapUnlocked(m.id)}>{m.name}{mapUnlocked(m.id) ? '' : ' (bloqueado)'}</option>)}
               </select>
             ) : <span>{MAPS.find(m => m.id === room.mapId)?.name}</span>}
           </div>
-          {host && <label className="check"><input type="checkbox" checked={!!room.eventId} onChange={e => setRoomMap(room.mapId, e.target.checked ? eventState().ev.id : null)} /> Jogar o evento da semana ({eventState().ev.name})</label>}
+          <ModePicker online disabled={!host} mode={room.mode || 'classic'} setMode={m => setRoomMap(room.mapId, room.eventId, m, room.mutators || [])}
+            mutators={room.mutators || []} setMutators={mu => setRoomMap(room.mapId, room.eventId, room.mode || 'classic', mu)} />
+          {room.mode === 'versus' && <div className="note" style={{ color: '#ff9a50' }}>No Versus, o anfitrião ({room.players.find(x => x.id === room.hostId)?.name}) é o Rei dos Gatos e os outros são os cachorros.</div>}
+          {host && <label className="check"><input type="checkbox" checked={!!room.eventId} onChange={e => setRoomMap(room.mapId, e.target.checked ? eventState().ev.id : null, room.mode, room.mutators)} /> Jogar o evento da semana ({eventState().ev.name})</label>}
           {!host && room.eventId && <div className="note" style={{ color: '#ff80c0' }}>Evento ativo: {EVENTS.find(e => e.id === room.eventId)?.name}</div>}
           <div className="room-buttons">
             {!host && <Btn color={me?.ready ? 'gray' : 'green'} onClick={() => setReady(!me?.ready)}>{me?.ready ? 'CANCELAR PRONTO' : 'ESTOU PRONTO!'}</Btn>}
@@ -565,6 +613,7 @@ function Multiplayer() {
             <Btn color="red" onClick={leaveRoom}>SAIR DA SALA</Btn>
           </div>
           {room.players.length === 1 && host && <div className="note">Você pode iniciar sozinho também, mas é mais divertido com um amigo!</div>}
+          {host && netState.get().mode === 'p2p' && (('ontouchstart' in window) || navigator.maxTouchPoints > 0) && <div className="note" style={{ color: '#ff9a50' }}>Você está no celular e é o anfitrião: a partida roda no seu aparelho. Não minimize o jogo nem bloqueie a tela, senão a sala cai para todos. Se possível, deixe alguém no PC criar a sala.</div>}
         </div>
       </div>
       {void p}
@@ -697,9 +746,19 @@ function PlayMenu({ engine }) {
   const fromEvent = useStore(ui, s => s.playEvent);
   const [mapId, setMapId] = useState(MAPS.filter(m => mapUnlocked(m.id)).slice(-1)[0]?.id || 'park');
   const [ev, setEv] = useState(!!fromEvent);
+  const [gmode, setGmode] = useState('classic');
+  const [muts, setMuts] = useState([]);
   const s = eventState();
+  const daily = gmode === 'daily';
+  const go = () => {
+    ui.set({ menu: null, playEvent: false });
+    if (daily) { const d = dailySetup(); engine.startSolo(d.mapId, null, { mode: 'daily', seed: d.seed, mutators: d.mutators, day: d.day }); }
+    else engine.startSolo(mapId, ev ? s.ev.id : null, { mode: gmode, mutators: muts });
+  };
   return (
-    <Frame title="ESCOLHA A ARENA" onClose={() => ui.set({ menu: null, playEvent: false })} wide>
+    <Frame title="ESCOLHA O MODO E A ARENA" onClose={() => ui.set({ menu: null, playEvent: false })} wide>
+      <ModePicker mode={gmode} setMode={setGmode} mutators={muts} setMutators={setMuts} />
+      {daily ? <DailyPanel /> : (
       <div className="maps">
         {MAPS.map(m => {
           const un = mapUnlocked(m.id);
@@ -714,13 +773,14 @@ function PlayMenu({ engine }) {
           );
         })}
       </div>
+      )}
       <div className="play-row">
         <div className="loadout-sum frame-mini">
           <Portrait id={p.dog} size={48} /><b>{DOG_MAP[p.dog].name}</b>
           <WeaponIcon id={p.weapon} size={42} /><b>{WEAPON_MAP[p.weapon].name} {'★'.repeat(p.weapons[p.weapon] || 1)}</b>
         </div>
-        <label className="check"><input type="checkbox" checked={ev} onChange={e => setEv(e.target.checked)} /> Evento da semana: {s.ev.name}</label>
-        <Btn onClick={() => { ui.set({ menu: null, playEvent: false }); engine.startSolo(mapId, ev ? s.ev.id : null); }}>JOGAR!</Btn>
+        {!daily && <label className="check"><input type="checkbox" checked={ev} onChange={e => setEv(e.target.checked)} /> Evento da semana: {s.ev.name}</label>}
+        <Btn onClick={go}>{daily ? 'JOGAR O DESAFIO!' : `JOGAR ${MODE_MAP[gmode].name.toUpperCase()}!`}</Btn>
       </div>
     </Frame>
   );

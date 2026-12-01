@@ -172,6 +172,58 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // Desafio Diário: melhor partida do dia de cada jogador (doc id = dia_uid)
+    match /daily/{docId} {
+      allow get, list: if true;
+      allow create, update: if isAuthenticated() &&
+        request.resource.data.uid == request.auth.uid &&
+        docId == request.resource.data.day + '_' + request.auth.uid &&
+        hasOnlyAllowedFields(['uid', 'day', 'name', 'wave', 'score', 'dog', 'updatedAt']) &&
+        validStringLength('day', 10, 10) &&
+        validStringLength('name', 1, 20) &&
+        validStringLength('dog', 1, 40) &&
+        request.resource.data.wave is int && request.resource.data.wave >= 0 && request.resource.data.wave <= 100000 &&
+        request.resource.data.score is int && request.resource.data.score >= 0 && request.resource.data.score <= 2000000000 &&
+        isValidTimestampNumber(request.resource.data.updatedAt);
+      allow delete: if false;
+    }
+
+    // Matilhas (clãs): criadas por um dono; só o dono altera
+    match /clans/{clanId} {
+      allow get, list: if true;
+      allow create: if isAuthenticated() &&
+        request.resource.data.owner == request.auth.uid &&
+        request.resource.data.id == clanId &&
+        hasOnlyAllowedFields(['id', 'name', 'tag', 'owner', 'createdAt']) &&
+        validStringLength('id', 6, 6) &&
+        validStringLength('name', 3, 20) &&
+        validStringLength('tag', 2, 4) &&
+        isValidTimestampNumber(request.resource.data.createdAt);
+      allow update: if isAuthenticated() &&
+        resource.data.owner == request.auth.uid &&
+        request.resource.data.owner == resource.data.owner &&
+        request.resource.data.id == resource.data.id &&
+        hasOnlyAllowedFields(['id', 'name', 'tag', 'owner', 'createdAt']) &&
+        validStringLength('name', 3, 20) &&
+        validStringLength('tag', 2, 4);
+      allow delete: if false;
+    }
+
+    // Membro de matilha: cada jogador só mexe no próprio registro
+    match /clanMembers/{uid} {
+      allow get, list: if true;
+      allow create, update: if isOwner(uid) &&
+        request.resource.data.uid == uid &&
+        hasOnlyAllowedFields(['uid', 'clanId', 'name', 'bestWave', 'score', 'updatedAt']) &&
+        validStringLength('clanId', 6, 6) &&
+        validStringLength('name', 1, 20) &&
+        request.resource.data.bestWave is int && request.resource.data.bestWave >= 0 && request.resource.data.bestWave <= 100000 &&
+        request.resource.data.score is int && request.resource.data.score >= 0 && request.resource.data.score <= 2000000000 &&
+        isValidTimestampNumber(request.resource.data.updatedAt) &&
+        exists(/databases/$(database)/documents/clans/$(request.resource.data.clanId));
+      allow delete: if isOwner(uid);
+    }
+
     // Default deny on all other paths
     match /{document=**} {
       allow read, write: if false;

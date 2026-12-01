@@ -6,6 +6,8 @@ import { DOG_MAP } from '../data/dogs.js';
 import { WEAPON_MAP } from '../data/weapons.js';
 import { HAT_MAP, PERMS, currentEvent } from '../data/meta.js';
 import { MAP_MAP } from '../data/maps.js';
+import { cleanDance } from '../data/dances.js';
+import { MODE_MAP, cleanMode, cleanMutators } from '../data/modes.js';
 import { cleanText } from './social.js';
 
 const hooks = { recordRun: null };
@@ -43,8 +45,14 @@ export function sanitizeLoadout(l = {}) {
     hat: HAT_MAP[l.hat] ? l.hat : 'none',
     collar: /^#[0-9a-fA-F]{6}$/.test(l.collar || '') ? l.collar : '#e03030',
     perm,
+    mastery: Math.max(1, Math.min(10, l.mastery | 0 || 1)),
+    gold: !!l.gold,
   };
 }
+
+// Quanto tempo a vaga de quem caiu fica guardada (na partida e no lobby da sala)
+export const HOLD_GAME_MS = 5 * 60 * 1000;
+export const HOLD_LOBBY_MS = 2 * 60 * 1000;
 
 class Room {
   constructor(host, code) {
@@ -59,11 +67,18 @@ class Room {
     this.tick = 0;
     this.created = Date.now();
     rooms.set(this.code, this);
+    // limpa vagas guardadas que passaram do tempo (também no lobby, onde não há o loop da partida)
+    this.gc = setInterval(() => this.cleanup(), 5000);
+  }
+
+  cleanup() {
+    const hold = this.state === 'game' ? HOLD_GAME_MS : HOLD_LOBBY_MS;
+    for (const p of [...this.players.values()]) if (!p.connected && p.leftAt && Date.now() - p.leftAt > hold) this.remove(p.id);
   }
 
   info() {
     return {
-      t: 'room', code: this.code, hostId: this.hostId, state: this.state, mapId: this.mapId, eventId: this.eventId, max: MAX_PLAYERS,
+      t: 'room', code: this.code, hostId: this.hostId, state: this.state, mapId: this.mapId, eventId: this.eventId, mode: this.mode || 'classic', mutators: this.mutators || [], max: MAX_PLAYERS,
       players: [...this.players.values()].map(p => ({
         id: p.id, name: p.name, ready: p.ready, ping: p.ping, connected: p.connected, loadout: p.loadout, hub: p.hub,
       })),
@@ -102,6 +117,7 @@ class Room {
 
   destroy() {
     clearInterval(this.timer); this.timer = null;
+    clearInterval(this.gc); this.gc = null;
     rooms.delete(this.code);
   }
 
@@ -110,16 +126,23 @@ class Room {
     if (this.state !== 'lobby') return 'A partida já começou.';
     const notReady = [...this.players.values()].filter(p => p.id !== this.hostId && !p.ready && p.connected);
     if (notReady.length) return `Aguardando: ${notReady.map(p => p.name).join(', ')} ficar(em) pronto(s).`;
+    const mode = cleanMode(this.mode);
+    const md = MODE_MAP[mode];
+    const conn = [...this.players.values()].filter(p => p.connected);
+    if (!md.online) return 'Esse modo é só para jogar sozinho.';
+    if (md.minPlayers && conn.length < md.minPlayers) return `${md.name} precisa de pelo menos ${md.minPlayers} jogadores.`;
     const seed = (Math.random() * 1e9) | 0;
-    this.world = new World({ mapId: this.mapId, seed, eventId: this.eventId, online: true });
-    for (const p of this.players.values()) {
-      if (!p.connected) continue;
-      this.world.addPlayer(p.id, { ...p.loadout, name: p.name, clientAuth: true });
+    this.world = new World({ mapId: this.mapId, seed, eventId: this.eventId, online: true, mode, mutators: this.mutators || [] });
+    for (const p of conn) {
+      // Versus: o anfitrião é o Rei dos Gatos (não entra como cachorro)
+      if (mode === 'versus' && p.id === this.hostId) { this.world.setKing(p.id, p.name); continue; }
+      const wp = this.world.addPlayer(p.id, { ...p.loadout, name: p.name, clientAuth: true });
+      if (wp) wp.profileKey = p.profileId;
     }
     this.state = 'game';
     this.tick = 0;
     this.lastTime = performance.now();
-    this.broadcast({ t: 'start', mapId: this.mapId, seed, eventId: this.eventId, players: this.world.players.map(p => ({ id: p.id, x: p.x, y: p.y })) });
+    this.broadcast({ t: 'start', mapId: this.mapId, seed, eventId: this.eventId, mode, mutators: this.world.mutators, kingId: this.world.king ? this.world.king.id : null, players: this.world.players.map(p => ({ id: p.id, x: p.x, y: p.y })) });
     this.sync();
     clearInterval(this.timer);
     this.timer = setInterval(() => this.step(), TICK * 1000);
@@ -139,7 +162,7 @@ class Room {
     this.tick++;
     // remove quem ficou desconectado por muito tempo
     for (const p of this.players.values()) {
-      if (!p.connected && p.leftAt && Date.now() - p.leftAt > 45000) this.remove(p.id);
+      if (!p.connected && p.leftAt && Date.now() - p.leftAt > HOLD_GAME_MS) this.remove(p.id);
     }
     if (!this.world) return;
     if (this.tick % 2 === 0 || w.over) {
@@ -162,6 +185,16 @@ class Room {
         if (rp) send(rp.ws, { t: 'over', summary, team });
         try { recordRun({ profile: rp?.profileId, name: p.name, wave: summary.wave, score: summary.score, map: w.mapId, dog: p.dogId, coop: true }); } catch { /* ignora */ }
       }
+      // Versus: resumo do Rei dos Gatos
+      if (w.king) {
+        const rk = this.players.get(w.king.id);
+        const kingWon = !w.won;
+        const summary = { wave: w.wave, waveCleared: Math.max(0, w.wave - 1), kills: 0, killsByType: {}, bones: kingWon ? 150 + w.wave * 30 : 40 + w.wave * 10, score: 0, teamScore: 0,
+          time: Math.round(w.time), abilities: 0, dodges: 0, cards: 0, revives: 0, bosses: 0, bossKills: 0, queenKills: 0, evolutions: 0, mapId: w.mapId, coop: true,
+          players: w.players.length + 1, dogId: rk?.loadout?.dogId || 'dachshund', weaponId: rk?.loadout?.weaponId || 'pistol', level: 1, dmgDealt: 0, eventId: null,
+          mode: 'versus', king: true, kingWon, won: kingWon, summoned: w.king.summoned };
+        if (rk) send(rk.ws, { t: 'over', summary, team });
+      }
     }
     this.world = null;
     this.state = 'lobby';
@@ -180,19 +213,26 @@ export function handleMessage(client, msg) {
       // reconexão: encontra a vaga do jogador numa sala ativa
       for (const r of rooms.values()) {
         for (const p of r.players.values()) {
-          if (p.profileId && p.profileId === client.profileId && !p.connected) {
-            r.players.delete(p.id);
+          if (p.profileId && p.profileId === client.profileId && (!p.connected || p.ws !== client.ws) && p.id !== client.id) {
+            const oldId = p.id;
+            r.players.delete(oldId);
             p.id = client.id; p.ws = client.ws; p.connected = true; p.leftAt = 0;
             r.players.set(p.id, p);
             client.room = r;
+            if (r.hostId === oldId) r.hostId = p.id;
             if (r.world) {
-              const wp = r.world.players.find(q => q.profileKey === client.profileId);
-              if (wp) { r.world.inputs.set(client.id, r.world.inputs.get(wp.id) || { mx: 0, my: 0, aim: 0, firing: false }); r.world.inputs.delete(wp.id); wp.id = client.id; wp.connected = true; }
+              const wp = r.world.players.find(q => q.id === oldId || q.profileKey === client.profileId);
+              if (wp) {
+                r.world.inputs.set(client.id, r.world.inputs.get(wp.id) || { mx: 0, my: 0, aim: 0, firing: false }); r.world.inputs.delete(wp.id);
+                wp.id = client.id; wp.connected = true; wp.leftAt = 0; wp.invulnT = Math.max(wp.invulnT || 0, 3); wp.tp = (wp.tp || 0) + 1;
+              }
+              if (r.world.king && r.world.king.id === oldId) r.world.king.id = client.id;
+              r.world.emit({ type: 'msg', text: `${p.name} voltou para a partida!`, color: '#60ff90' });
             }
             if (r.hostId === null) r.hostId = p.id;
             send(client.ws, { t: 'welcome', id: client.id, reconnected: true });
             r.sync();
-            if (r.state === 'game' && r.world) send(client.ws, { t: 'start', mapId: r.world.mapId, seed: r.world.seed, eventId: r.eventId, rejoin: true, players: r.world.players.map(q => ({ id: q.id, x: q.x, y: q.y })) });
+            if (r.state === 'game' && r.world) send(client.ws, { t: 'start', mapId: r.world.mapId, seed: r.world.seed, eventId: r.eventId, mode: r.world.mode, mutators: r.world.mutators, kingId: r.world.king ? r.world.king.id : null, rejoin: true, players: r.world.players.map(q => ({ id: q.id, x: q.x, y: q.y })) });
             return;
           }
         }
@@ -237,6 +277,8 @@ export function handleMessage(client, msg) {
     case 'map': {
       if (room && room.hostId === client.id && room.state === 'lobby') {
         if (MAP_MAP[msg.mapId]) room.mapId = msg.mapId;
+        if (msg.mode !== undefined) { const m = cleanMode(msg.mode); room.mode = MODE_MAP[m].online ? m : 'classic'; }
+        if (msg.mutators !== undefined) room.mutators = cleanMutators(msg.mutators);
         room.eventId = msg.eventId && msg.eventId === currentEvent().id ? msg.eventId : null;
         room.sync();
       }
@@ -263,7 +305,7 @@ export function handleMessage(client, msg) {
     case 'hub': {
       const p = room && room.players.get(client.id);
       if (p) {
-        p.hub = { x: +msg.x || 0, y: +msg.y || 0, f: msg.f < 0 ? -1 : 1, m: msg.m ? 1 : 0 };
+        p.hub = { x: +msg.x || 0, y: +msg.y || 0, f: msg.f < 0 ? -1 : 1, m: msg.m ? 1 : 0, d: cleanDance(msg.d) || 0 };
         room.broadcast({ t: 'hub', id: client.id, ...p.hub }, client.id);
       }
       break;
@@ -299,10 +341,20 @@ export function handleClose(client) {
   if (room.state === 'game') {
     p.connected = false; p.leftAt = Date.now(); p.ws = null;
     const wp = room.world && room.world.getPlayer(client.id);
-    if (wp) { wp.connected = false; wp.profileKey = p.profileId; room.world.setInput(client.id, { mx: 0, my: 0, firing: false }); }
+    if (wp) { room.world.setInput(client.id, { mx: 0, my: 0, firing: false }); wp.connected = false; wp.profileKey = p.profileId; wp.leftAt = Date.now(); wp.dance = null; }
+    if (room.world) room.world.emit({ type: 'msg', text: `${p.name} caiu da conexão... a vaga fica guardada por 5 min`, color: '#ff9a50' });
     if ([...room.players.values()].every(q => !q.connected)) { room.endGame(); room.destroy(); return; }
     room.sync();
-  } else room.remove(client.id);
+  } else {
+    // no lobby também guarda a vaga (celular que bloqueou a tela, troca de Wi-Fi para 4G...)
+    p.connected = false; p.leftAt = Date.now(); p.ws = null; p.ready = false;
+    if (room.hostId === client.id) {
+      const next = [...room.players.values()].find(q => q.connected);
+      if (next) room.hostId = next.id;
+    }
+    if ([...room.players.values()].every(q => !q.connected)) { room.destroy(); return; }
+    room.sync();
+  }
 }
 
 export function roomStats() { return { rooms: rooms.size, players: [...rooms.values()].reduce((s, r) => s + r.players.size, 0) }; }

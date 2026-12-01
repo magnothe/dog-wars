@@ -6,6 +6,10 @@ import { WEAPON_MAP, WEAPONS } from '../../../shared/data/weapons.js';
 import { DOG_MAP, DOGS } from '../../../shared/data/dogs.js';
 import { RARITIES } from '../../../shared/data/rarity.js';
 import { GAMBLE_SLICES, GAMBLE_MIN_WAVE, GAMBLE_BOSS_CHANCE, gambleCost } from '../../../shared/data/gamble.js';
+import { MODE_MAP, MUTATOR_MAP, kingCost, kingUnlocked, KING_BOSSES } from '../../../shared/data/modes.js';
+import { CATS, BOSS_MAP } from '../../../shared/data/cats.js';
+import { synergyHint, SYNERGY_MAP } from '../../../shared/data/synergies.js';
+import { DailyResult } from './Progress.jsx';
 import { Bar, Bones, Btn, Frame, Icon, Portrait, Rarity, WeaponIcon, fmtTime } from './common.jsx';
 import { frameURL, frameCanvas } from '../game/atlas.js';
 import { leaveRoom } from '../game/net.js';
@@ -71,7 +75,7 @@ export function Hud({ engine }) {
   const ringUrl = frameURL('hud', 'ring_cd', 0, 128);
   const trigger = code => () => engine?.input?.trigger(code);
   return (
-    <div className={`hud ${layout.portrait ? 'hud-portrait' : 'hud-landscape'}`} style={{ '--hs': layout.scale }}>
+    <div className={`hud ${layout.portrait ? 'hud-portrait' : 'hud-landscape'} ${hud.isKing ? 'hud-king' : ''}`} style={{ '--hs': layout.scale }}>
       {/* canto superior esquerdo: jogador + arma/habilidades empilhados */}
       <div className="hud-tl">
       <div className="hud-player frame-mini">
@@ -144,6 +148,7 @@ export function Hud({ engine }) {
         {hud.phase === 'cards' && <div className="wave-sub">Escolhendo melhorias...</div>}
         {hud.storm && <div className="wave-sub" style={{ color: '#e8c070' }}>TEMPESTADE DE AREIA</div>}
         {hud.eventName && <div className="wave-sub" style={{ color: '#ff80c0' }}>EVENTO: {hud.eventName}</div>}
+        <ModeInfo mi={hud.modeInfo} />
       </div>
       {/* chefe */}
       {hud.boss && (
@@ -184,7 +189,7 @@ export function Hud({ engine }) {
               <div key={p.id} className={`team-row ${p.down ? 'down' : ''} ${p.dead ? 'dead' : ''}`}>
                 <Portrait id={p.dogId} size={30} />
                 <div style={{ flex: 1 }}>
-                  <div className="tname">{p.name} {!p.connected && <span style={{ color: '#ff6060' }}>(desconectado)</span>} {p.down && <span style={{ color: '#ff6060' }}><Icon name="revive" size={16} /> CAÍDO!</span>}</div>
+                  <div className="tname">{p.name} {!p.connected && <span className="reconn">⏳ reconectando{p.rc ? ` (${p.rc}s)` : '...'}</span>} {p.down && <span style={{ color: '#ff6060' }}><Icon name="revive" size={16} /> CAÍDO!</span>}</div>
                   <Bar value={p.hp} max={p.maxHp} h={6} color="#4ae070" />
                 </div>
                 <span className="ping-sm" style={{ color: (p.ping || 0) < 80 ? '#60ff80' : (p.ping || 0) < 160 ? '#ffd040' : '#ff6060' }}>{signal(p.ping || 0)}</span>
@@ -202,6 +207,7 @@ export function Hud({ engine }) {
       {hud.down && <div className="down-msg"><Icon name="revive" size={32} /> VOCÊ CAIU! Um aliado pode te reviver ({Math.ceil(hud.downT || 0)}s)</div>}
       <div className="hud-hint">WASD mover • Mouse mirar/atirar • ESPAÇO habilidade • SHIFT esquivar • E interagir • F modo de tiro: <b style={{ color: '#80d0ff' }}>{FIRE_LABEL[hud.fireMode]}</b> • ESC menu</div>
       <Cards engine={engine} />
+      {hud.isKing && <KingPanel engine={engine} hud={hud} />}
       {admin && adminHud && <AdminHudPanel engine={engine} hud={hud} />}
       <Pause engine={engine} />
       <Victory engine={engine} />
@@ -241,11 +247,70 @@ function Cards({ engine }) {
               <div className="card-name">{evo ? `EVOLUÇÃO: ${w?.evo?.name}` : c.name}</div>
               {!bgUrl && <Rarity r={rar} />}
               <div className="card-desc">{evo ? w?.evo?.desc : c.desc}</div>
+              {!evo && (() => { const sy = synergyHint(hud && hud.taken, id); return sy ? <div className="card-syn">{sy.icon} completa <b>{sy.name}</b>: {sy.desc}</div> : null; })()}
             </button>
           );
         })}
       </div>
       <Roulette engine={engine} hud={hud} />
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- informações do modo de jogo
+function ModeInfo({ mi }) {
+  if (!mi) return null;
+  const md = MODE_MAP[mi.mode];
+  return (
+    <>
+      {md && mi.mode !== 'classic' && <div className="wave-sub mode-tag">{md.icon} {md.name}</div>}
+      {mi.house && (
+        <div className="mode-house">
+          <span>🏠 CASINHA</span>
+          <Bar value={mi.house.hp} max={mi.house.maxHp} color={mi.house.hp / mi.house.maxHp > 0.5 ? '#60e070' : mi.house.hp / mi.house.maxHp > 0.25 ? '#ffb030' : '#ff4040'} h={10} label={`${mi.house.hp} / ${mi.house.maxHp}`} />
+        </div>
+      )}
+      {mi.tl != null && <div className={'wave-sub mode-timer' + (mi.tl < 20 ? ' hurry' : '')}>⏱ {Math.floor(mi.tl / 60)}:{String(Math.floor(mi.tl % 60)).padStart(2, '0')}</div>}
+      {mi.race && (
+        <div className="mode-race">
+          {mi.race.slice(0, 4).map((r, i) => <div key={r.id} className={r.me ? 'me' : ''}>{i + 1}º {r.name} <b>🦴 {r.bones}</b></div>)}
+        </div>
+      )}
+      {mi.mutators && mi.mutators.length > 0 && <div className="mode-muts">{mi.mutators.map(id => <span key={id} title={MUTATOR_MAP[id]?.desc}>{MUTATOR_MAP[id]?.icon}</span>)}</div>}
+      {mi.king && <div className="wave-sub" style={{ color: '#ff9a50' }}>😼 Rei dos Gatos: {mi.king.n}</div>}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- Versus: painel do Rei dos Gatos
+function KingPanel({ hud }) {
+  const sel = useStore(ui, s => s.kingSel);
+  const k = hud.modeInfo && hud.modeInfo.king;
+  if (!k) return null;
+  const wave = hud.wave || 1;
+  const cats = CATS.filter(c => kingUnlocked(c, wave));
+  const combat = hud.phase === 'combat';
+  return (
+    <div className="king-panel">
+      <div className="king-title">😼 VOCÊ É O REI DOS GATOS <span>Escolha um gato e clique no mapa para soltá-lo (nasce no ponto mais perto, longe dos cachorros)</span></div>
+      <Bar value={k.e} max={Math.max(1, k.mx)} color="linear-gradient(180deg,#ffb060,#c05010)" h={12} label={`Energia ${k.e} / ${k.mx}`} />
+      <div className="king-cats">
+        {cats.map(c => {
+          const cost = kingCost(c);
+          const can = combat && k.e >= cost;
+          return (
+            <button key={c.id} className={`king-cat ${sel && sel.t === c.id ? 'sel' : ''} ${can ? '' : 'off'}`} onClick={() => ui.set({ kingSel: { t: c.id } })} title={c.name}>
+              <Portrait id={c.id} size={34} /><span>{cost}</span>
+            </button>
+          );
+        })}
+        {k.b === 1 && KING_BOSSES(wave).map(b => (
+          <button key={b} className={`king-cat boss ${sel && sel.t === b ? 'sel' : ''}`} onClick={() => ui.set({ kingSel: { t: b, boss: true } })} title={BOSS_MAP[b]?.name}>
+            <Portrait id={b === 'persa_gordo' ? 'persa' : b === 'siames_sombra' ? 'siames' : b} size={34} /><span>CHEFE</span>
+          </button>
+        ))}
+      </div>
+      {!combat && <div className="note">Aguardando a próxima rodada...</div>}
     </div>
   );
 }
@@ -394,6 +459,31 @@ function Victory({ engine }) {
   );
 }
 
+// títulos da tela final por modo
+function goTitle(s) {
+  if (s.king) return s.kingWon ? 'O REI VENCEU!' : 'O REI CAIU!';
+  if (s.mode === 'race') return 'FIM DA CORRIDA!';
+  if (s.won) return 'VITÓRIA!';
+  if (s.endless) return 'FIM DO MODO SEM FIM';
+  if (s.mode === 'defense' && s.house === 0) return 'A CASINHA CAIU!';
+  return 'FIM DE JOGO';
+}
+function goSub(s) {
+  if (s.king) return s.kingWon ? `Seus gatos derrubaram todos os cachorros na rodada ${s.wave}!` : `Os cachorros aguentaram as ${s.wave} rodadas.`;
+  if (s.mode === 'race') return s.race && s.race[0] ? `${s.race[0].name} juntou mais ossinhos!` : 'Tempo esgotado!';
+  if (s.won && s.mode === 'bossrush') return 'Vocês derrotaram todos os chefes!';
+  if (s.won && s.mode === 'defense') return 'A casinha resistiu a todas as ondas!';
+  if (s.won) return 'O bairro está a salvo dos gatos!';
+  if (s.endless) return `Vocês venceram e ainda aguentaram até a onda ${s.wave}!`;
+  if (s.mode === 'daily') return `Você chegou na onda ${s.wave} no desafio de hoje.`;
+  return 'Os gatos venceram... desta vez.';
+}
+// MVP: quem causou mais dano (desempate: abates, depois revives)
+function mvpOf(team) {
+  if (!team || team.length < 2) return null;
+  return [...team].sort((a, b) => b.dmg - a.dmg || b.kills - a.kills || b.revives - a.revives)[0].id;
+}
+
 function GameOver({ engine }) {
   const over = useStore(ui, s => s.over);
   const mode = useStore(ui, s => s.mode);
@@ -402,8 +492,15 @@ function GameOver({ engine }) {
   return (
     <div className="modal-back">
       <div className="frame modal gameover">
-        <div className={'go-title' + (s.won || s.endless ? ' win' : '')}>{s.won ? 'VITÓRIA!' : s.endless ? 'FIM DO MODO SEM FIM' : 'FIM DE JOGO'}</div>
-        <div className="go-sub">{s.won ? 'O bairro está a salvo dos gatos!' : s.endless ? `Vocês venceram e ainda aguentaram até a onda ${s.wave}!` : 'Os gatos venceram... desta vez.'}</div>
+        <div className={'go-title' + (s.won || s.endless ? ' win' : '')}>{goTitle(s)}</div>
+        <div className="go-sub">{goSub(s)}</div>
+        {s.mode && s.mode !== 'classic' && <div className="go-mode">{MODE_MAP[s.mode]?.icon} {MODE_MAP[s.mode]?.name}{s.mutators && s.mutators.length ? ` • ${s.mutators.map(m => MUTATOR_MAP[m]?.icon).join(' ')}` : ''}</div>}
+        {s.race && (
+          <div className="go-race">
+            {s.race.map((r, i) => <div key={i} className={r.me ? 'me' : ''}><b>{['🥇', '🥈', '🥉'][i] || `${i + 1}º`}</b> {r.name} <span>🦴 {r.bones}</span></div>)}
+          </div>
+        )}
+        {s.daily && <DailyResult s={s} />}
         <div className="go-grid">
           <div><span>Onda alcançada</span><b>{s.wave}</b></div>
           <div><span>Gatos derrotados</span><b>{s.kills}</b></div>
@@ -418,18 +515,20 @@ function GameOver({ engine }) {
           <div>Bônus de ondas <Bones n={r.waveBonus} /></div>
           {r.coopBonus > 0 && <div>Bônus cooperativo (+25%) <Bones n={r.coopBonus} /></div>}
           {r.victoryBonus > 0 && <div>Bônus de vitória <Bones n={r.victoryBonus} /></div>}
+          {r.xp > 0 && <div className="go-xp">+{r.xp} XP de temporada e maestria{r.seasonUp > 0 ? ` • PASSE: +${r.seasonUp} nível!` : ''}{r.masteryUp > 0 ? ` • MAESTRIA +${r.masteryUp}!` : ''}</div>}
           <div className="total">TOTAL <Bones n={r.total} big /></div>
         </div>
         {r.missions.length > 0 && <div className="go-missions">Missões concluídas: {r.missions.join(' • ')} — resgate no Mural de Missões!</div>}
         {team && (
           <div className="go-team">
             {team.map(t => (
-              <div key={t.id} className="team-row"><Portrait id={t.dogId} size={30} /><b>{t.name}</b><span>{t.kills} abates</span><span>{t.dmg.toLocaleString('pt-BR')} dano</span><span>{t.revives} reviveu</span></div>
+              <div key={t.id} className={'team-row' + (mvpOf(team) === t.id ? ' mvp' : '')}>
+                {mvpOf(team) === t.id && <span className="mvp-tag">⭐ MVP</span>}<Portrait id={t.dogId} size={30} /><b>{t.name}</b><span>{t.kills} abates</span><span>{t.dmg.toLocaleString('pt-BR')} dano</span><span>{t.revives} reviveu</span></div>
             ))}
           </div>
         )}
         <div className="go-buttons">
-          {mode === 'solo' && <Btn onClick={() => engine.startSolo(s.mapId, s.eventId)}>JOGAR DE NOVO</Btn>}
+          {mode === 'solo' && <Btn onClick={() => { const l = engine.lastSolo; if (l && l.opts && l.opts.mode === 'daily') engine.startSolo(l.mapId, null, l.opts); else if (l) engine.startSolo(l.mapId, l.eventId, l.opts); else engine.startSolo(s.mapId, s.eventId); }}>JOGAR DE NOVO</Btn>}
           <Btn color="blue" onClick={() => engine.startHub()}>{mode === 'online' ? 'VOLTAR AO LOBBY DA SALA' : 'VOLTAR AO LOBBY'}</Btn>
         </div>
       </div>

@@ -36,7 +36,7 @@ export function updateEnemy(w, e, dt) {
   }
   if (e.state === 'stun') e.state = 'move';
 
-  const t = w.nearestPlayer(e.x, e.y);
+  const t = w.enemyTarget ? w.enemyTarget(e) : w.nearestPlayer(e.x, e.y);
   const sp = e.speed * (w.storm ? 0.85 : 1) * (e.flopBoost > 0 ? 1.6 : 1) * (z && (z.kind === 'water' || z.kind === 'quicksand') ? 0.6 : 1) * (z && z.kind === 'cheese' ? 0.45 : 1);
   e.flopBoost = Math.max(0, (e.flopBoost || 0) - dt);
   let mvx = 0, mvy = 0;
@@ -272,6 +272,7 @@ export function contact(w, e, mul) {
     if (d < p.r + e.r + 1) {
       e.atkCd = 0.85;
       if (w.damagePlayer(p, e.dmg * mul, e)) {
+        if (e.vamp) e.hp = Math.min(e.maxHp, e.hp + e.dmg * mul * 2);
         if ((p.capMods || p.mods).thorns) w.damageEnemy(e, (p.capMods || p.mods).thorns, p, { noCrit: true });
         const dd = d || 1;
         w.knock(e, (e.x - p.x) / dd * 90, (e.y - p.y) / dd * 90);
@@ -279,5 +280,11 @@ export function contact(w, e, mul) {
       }
       break;
     }
+  }
+  // Defesa da Casinha: gatos encostados na casinha arranham ela
+  const h = w.house;
+  if (h && h.hp > 0 && e.atkCd <= 0 && Math.hypot(h.x - e.x, h.y - e.y) < h.r + e.r + 3) {
+    e.atkCd = 0.85;
+    w.damageHouse(e.dmg * mul * 0.6, e);
   }
 }

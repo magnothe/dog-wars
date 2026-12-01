@@ -192,6 +192,10 @@ function BattleTouchActions({ inp }) {
         {!abReady && hud && <div className="cd-num">{Math.ceil(hud.abilityCd)}</div>}
         <span className="t-lbl">ESPECIAL</span>
       </button>
+      <button type="button" className="touch-btn touch-dodge touch-dance" onTouchStart={e => { e.preventDefault(); e.stopPropagation(); ui.set({ dancePick: !ui.get().dancePick }); }} onPointerDown={e => { if (e.pointerType !== 'touch') ui.set({ dancePick: !ui.get().dancePick }); }}>
+        <span className="t-emoji">💃</span>
+        <span className="t-lbl">DANÇAR</span>
+      </button>
       <button type="button" className={`touch-btn touch-dodge ${dgPct >= 1 ? 'ready' : ''}`} onTouchStart={fire('ShiftLeft')} onPointerDown={e => { if (e.pointerType !== 'touch') fire('ShiftLeft')(e); }}>
         <Icon name="wind" size={26} />
         <div className="cd-cover" style={{ height: `${(1 - Math.min(1, Math.max(0, dgPct))) * 100}%` }} />
@@ -224,6 +228,10 @@ function HubTouchActions({ inp }) {
           <b>{prompt.name}</b>
         </button>
       )}
+      <button type="button" className="touch-btn touch-dodge touch-dance" onTouchStart={e => { e.preventDefault(); e.stopPropagation(); ui.set({ dancePick: !ui.get().dancePick }); }} onPointerDown={e => { if (e.pointerType !== 'touch') ui.set({ dancePick: !ui.get().dancePick }); }} title="Dançar">
+        <span className="t-emoji">💃</span>
+        <span>DANÇAR</span>
+      </button>
       <button type="button" className="touch-btn touch-dodge" onTouchStart={dodge} onPointerDown={e => { if (e.pointerType !== 'touch') dodge(e); }} title="Esquivar">
         <Icon name="wind" size={26} />
         <span>ESQUIVA</span>

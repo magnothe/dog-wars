@@ -1,7 +1,7 @@
 // Renderizador do mundo (lobby e partidas). Trabalha com uma "view" que tem os mesmos campos
 // do World da simulação — serve tanto para o modo solo quanto para os snapshots da rede.
 import { frame, frameCanvas, count, has } from './atlas.js';
-import { drawText, lightSprite, makeCanvas, whiteOf } from './pixel.js';
+import { drawText, lightSprite, makeCanvas, whiteOf, tintOf } from './pixel.js';
 import { getHat, getItem, getCrate, getDog } from './sprites.js';
 import { charScale, dogWorldH, catWorldH, drawFrame, dogFrame, catFrame, weaponFrame, weaponScale, PROJ_ART, catArt, setSnap, crispFor } from './art.js';
 import { setFloorRes } from './mapRender.js';
@@ -40,6 +40,7 @@ function keyedTelegraph(anim, fi) {
 }
 import { WEAPON_MAP } from '../../../shared/data/weapons.js';
 import { enemyDef } from '../../../shared/data/cats.js';
+import { DANCE_MAP } from '../../../shared/data/dances.js';
 import { sfx, setListener } from './audio.js';
 import { touchStore } from './input.js';
 
@@ -199,6 +200,9 @@ export class Renderer {
       case 'down': sfx('down'); break;
       case 'revived': sfx('revive'); this.burst(e.x, e.y, '#80ffa0', 20, 80, 0.7); this.sprite('fx2', 'st_revive', e.x, e.y - 22, { w: 12, dur: 1 }); break;
       case 'boss_dead': this.burst(e.x, e.y - 8, '#fff4c0', 10, 60, 0.6, 1.8); break;
+      case 'house_hit': this.burst(e.x + (Math.random() - 0.5) * 20, e.y - 14, '#c08050', 3, 40, 0.35, 1.4); if (Math.random() < 0.3) this.text('-' + e.v, e.x, e.y - 30, '#ff7050', 0.9, 0.6); break;
+      case 'king_summon': this.sprite('fx2', 'smoke', e.x, e.y, { w: 26, dur: 0.6, ay: 0.7 }); this.burst(e.x, e.y - 6, '#ff9a50', 6, 50, 0.4); break;
+      case 'synergy': this.burst((view.players.find(q => q.id === e.pid) || {}).x || 0, ((view.players.find(q => q.id === e.pid) || {}).y || 0) - 10, '#80ffd0', 18, 80, 0.7); break;
       default: break;
     }
   }
@@ -245,12 +249,15 @@ export class Renderer {
       items.push({ y: e.y, k: 2, o: e });
     }
     for (const p of view.players || []) items.push({ y: p.y, k: 1, o: p });
+    if (view.house) items.push({ y: view.house.y + 6, k: 5, o: view.house });
+    this.syncDances(ctx, view.players || [], time);
     items.sort((a, b) => a.y - b.y);
     for (const it of items) {
       if (it.k === 0) mapView.drawTall(ctx, it.o, me);
       else if (it.k === 1) this.drawDog(ctx, it.o, time, it.o.id === opts.meId, opts);
       else if (it.k === 2) this.drawEnemy(ctx, it.o, time);
       else if (it.k === 3) this.drawAlly(ctx, it.o, time);
+      else if (it.k === 5) this.drawHouse(ctx, it.o, time);
       else this.drawCorpse(ctx, it.o, dt);
     }
     this.corpses = this.corpses.filter(c => c.t < (c.boss ? 2.2 : 1.1));
@@ -285,6 +292,17 @@ export class Renderer {
       ctx.globalAlpha = Math.max(0, Math.min(1, p.life / p.max * 1.5));
       ctx.fillStyle = p.color;
       if (p.shape === 'c') { ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, TAU); ctx.fill(); }
+      else if (p.shape === 'note') { // notinha musical (cabeça + haste + bandeirinha), com contorno escuro
+        const s = p.size, sw = Math.sin((p.max - p.life) * 9) * 1.2;
+        ctx.save(); ctx.translate(p.x + sw, p.y);
+        ctx.fillStyle = '#1a0e20';
+        ctx.beginPath(); ctx.ellipse(0, 0, s * 0.95, s * 0.75, -0.4, 0, TAU); ctx.fill();
+        ctx.fillRect(s * 0.45, -s * 3.1, s * 0.75, s * 3.2); ctx.fillRect(s * 0.45, -s * 3.1, s * 1.9, s * 0.9);
+        ctx.fillStyle = p.color;
+        ctx.beginPath(); ctx.ellipse(0, 0, s * 0.65, s * 0.45, -0.4, 0, TAU); ctx.fill();
+        ctx.fillRect(s * 0.6, -s * 2.95, s * 0.42, s * 2.95); ctx.fillRect(s * 0.6, -s * 2.95, s * 1.6, s * 0.55);
+        ctx.restore();
+      }
       else ctx.fillRect(p.x - p.size / 2, p.y - p.size / 2, p.size, p.size);
     }
     ctx.globalAlpha = 1;
@@ -542,6 +560,15 @@ export class Renderer {
     }
     else if (recentShot && has(id, 'attack')) { anim = 'attack'; fi = Math.floor(time * 10); }
     else { anim = has(id, 'idle') ? 'idle' : 'run'; fi = has(id, 'idle') ? Math.floor(time * 3.5 + h) : 0; }
+    // dança (só parado, em pé e sem outra ação em andamento)
+    const danceDef = DANCE_MAP[p.dance || p.dn];
+    const idleNow = anim === 'idle' || (anim === 'run' && !moving);
+    const dancing = !!danceDef && idleNow && has(id, danceDef.anim);
+    if (dancing) {
+      if (st.danceId !== danceDef.id) { st.danceId = danceDef.id; st.danceT0 = time; }
+      anim = danceDef.anim;
+      fi = Math.floor((time - st.danceT0) * danceDef.fps);
+    } else st.danceId = null;
     if (!has(id, anim)) anim = 'run';
 
     let f = dogFrame(id, anim, fi, p.skin || 0);
@@ -615,9 +642,15 @@ export class Renderer {
     let y = p.y, x = p.x, alpha = 1;
     if (p.jumpT > 0) y -= Math.sin((1 - p.jumpT / 0.45) * Math.PI) * 16;
     if (p.dead) alpha = 0.45;
+    if (p.connected === 0 || p.connected === false) alpha *= 0.4;
     if (p.invulnT > 0 && !p.dashT && Math.floor(time * 20) % 2 === 0 && p.flashT <= 0) alpha *= 0.55;
 
     const fw = f.w * sc, fh = f.h * sc;
+    // notinhas musicais saindo do cachorro enquanto dança
+    if (dancing && Math.random() < dt * 2.2) {
+      this.part({ shape: 'note', x: x + (Math.random() - 0.5) * fw * 0.9, y: y - fh * 0.85, vx: (Math.random() - 0.5) * 8, vy: -22, drag: 0.6, life: 1.2, size: 1.5,
+        color: ['#ffd040', '#ff80c0', '#80d8ff', '#a0ff90'][Math.floor(Math.random() * 4)] });
+    }
     const hopLift = Math.sin(st.turnHop * Math.PI) * 2.6 + (p.dodgeT > 0 ? Math.sin((1 - p.dodgeT / 0.26) * Math.PI) * 5.5 : 0);
     // galope: pulinhos visíveis (maiores andando na vertical, onde o sprite de lado não mostra as patas)
     const gallop = moving && !p.down ? Math.abs(Math.sin(st.gait)) * (vertical ? 2.2 : 1.3) : 0;
@@ -631,7 +664,7 @@ export class Renderer {
         const air = Math.abs(Math.sin(st.gait));
         sx = 1 - air * 0.04 + (1 - air) * 0.05;
         sy = 1 + air * 0.05 - (1 - air) * 0.05;
-      } else {
+      } else if (!dancing) {
         const breath = Math.sin(time * 4.2 + h);
         sx = 1 - breath * 0.03;
         sy = 1 + breath * 0.035;
@@ -661,7 +694,7 @@ export class Renderer {
     const headL = toLocal(anc.headX, anc.headY), backL = toLocal(anc.backX, anc.backY);
     // Arma montada em cima do cachorro (no dorso), desenhada por cima do corpo: nunca tampa os olhos.
     let drawGun = () => {};
-    if (!p.down && !p.dead && p.dashT <= 0 && p.vortexT <= 0) {
+    if (!p.down && !p.dead && p.dashT <= 0 && p.vortexT <= 0 && !dancing) {
       const wf = weaponFrame(p.weaponId, p.wl || p.weaponLevel || 1, (p.ev || p.evolved || []).includes(p.weaponId));
       if (wf) {
         const wantGunAim = (!p.firing && !recentShot && moving)
@@ -705,6 +738,17 @@ export class Renderer {
     ctx.imageSmoothingEnabled = !crispFor(sc); // pixel art nítida quando ampliada (restaurado no ctx.restore)
     ctx.drawImage(f.img || f, f.sx || 0, f.sy || 0, f.w, f.h, -fw / 2, -fh + pivotY, fw, fh);
 
+    if ((p.gold || p.gd) && !isProc) { // Maestria 10: pelagem dourada com brilho passando
+      const cnt = count(id, anim);
+      const c = cnt ? frameCanvas(id, anim, ((fi % cnt) + cnt) % cnt) : null;
+      if (c) {
+        ctx.globalCompositeOperation = 'lighter';
+        ctx.globalAlpha = alpha * (0.32 + 0.14 * Math.sin(time * 3 + h));
+        ctx.drawImage(tintOf(c, '#ffb000'), -fw / 2, -fh + pivotY, fw, fh);
+        ctx.globalCompositeOperation = 'source-over'; ctx.globalAlpha = alpha;
+      }
+      if (Math.random() < 0.08) this.part({ x: x + (Math.random() - 0.5) * fw, y: y - Math.random() * fh, vy: -12, life: 0.5, color: '#fff0a0', size: 1.1 });
+    }
     if (p.flashT > 0.05 && !isProc) {
       const cnt = count(id, anim);
       const c = cnt ? frameCanvas(id, anim, ((fi % cnt) + cnt) % cnt) : null;
@@ -719,7 +763,7 @@ export class Renderer {
     }
 
     // Chapéu (acompanha inclinação da cabeça!)
-    if (p.hat && p.hat !== 'none' && !p.down && !p.dead) {
+    if (p.hat && p.hat !== 'none' && !p.down && !p.dead && !dancing) {
       const hat = getHat(p.hat);
       if (hat) {
         // apoiado no topo da cabeça (ponto mais alto da frente do sprite), proporcional ao cachorro
@@ -808,6 +852,13 @@ export class Renderer {
     const fw = f.w * sc, fh = f.h * sc;
     ctx.fillStyle = 'rgba(0,0,0,0.28)';
     ctx.beginPath(); ctx.ellipse(e.x, e.y + 0.5, Math.min(fw * 0.4, e.r * 1.8), Math.max(2.4, e.r * 0.45), 0, 0, TAU); ctx.fill();
+    if (e.golden) { // gato dourado: brilho forte e faíscas
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.globalAlpha = 0.55 + Math.sin(time * 9 + h) * 0.2;
+      ctx.drawImage(lightSprite('#ffe060', 64), x - fw, y - fh * 1.4, fw * 2, fh * 2);
+      ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
+      if (Math.random() < 0.35) this.part({ x: x + (Math.random() - 0.5) * fw, y: y - Math.random() * fh, vy: -18, life: 0.5, color: '#fff2a0', size: 1.3 });
+    }
     if (e.elite && !e.invis) { // aura dourada
       ctx.globalCompositeOperation = 'lighter';
       ctx.globalAlpha = 0.35 + Math.sin(time * 5 + h) * 0.15;
@@ -818,6 +869,15 @@ export class Renderer {
     if (roll) { ctx.save(); ctx.translate(x, y - fh / 2); ctx.rotate(time * 14 * (flip ? -1 : 1)); drawFrame(ctx, f, 0, fh / 2, sc, flip, alpha); ctx.restore(); }
     else if (st === 'flop') { ctx.save(); ctx.translate(x, y); ctx.rotate(flip ? -1.4 : 1.4); drawFrame(ctx, f, 0, fh * 0.2, sc, flip, alpha); ctx.restore(); }
     else drawFrame(ctx, f, x, y, sc, flip, alpha);
+    if (e.golden && f.img) { // banho de ouro por cima do sprite
+      const c = f.img instanceof HTMLCanvasElement ? f.img : frameCanvas(art.id, anim, ((fi % count(art.id, anim)) + count(art.id, anim)) % count(art.id, anim));
+      if (c) { ctx.save(); ctx.globalCompositeOperation = 'lighter'; drawFrame(ctx, tintOf(c, '#c89000'), x, y, sc, flip, 0.75); ctx.restore(); }
+    }
+    if (e.eliteName && !e.invis) {
+      ctx.save(); ctx.translate(x, y - fh - 9); ctx.scale(0.5, 0.5);
+      drawText(ctx, e.eliteName, 0, 0, e.affixColor || '#ffd040', 1, '#120a18', 'center');
+      ctx.restore();
+    }
     if (e.flashT > 0 && !e.invis && f.img) {
       const c = f.img instanceof HTMLCanvasElement ? f.img : frameCanvas(art.id, anim, ((fi % count(art.id, anim)) + count(art.id, anim)) % count(art.id, anim));
       if (c) { ctx.globalCompositeOperation = 'lighter'; drawFrame(ctx, whiteOf(c), x, y, sc, flip, 0.55); ctx.globalCompositeOperation = 'source-over'; }
@@ -844,6 +904,78 @@ export class Renderer {
       const w = Math.max(12, e.r * 2.4), pct = Math.max(0, e.hp / e.maxHp);
       ctx.fillStyle = '#120a18'; ctx.fillRect(x - w / 2 - 0.5, top - 3, w + 1, 2.5);
       ctx.fillStyle = e.elite ? '#ffd040' : pct > 0.5 ? '#ff5a5a' : '#ff8a30'; ctx.fillRect(x - w / 2, top - 2.5, w * pct, 1.5);
+    }
+  }
+
+  // casinha da Defesa (usa a arte do canil do lobby)
+  drawHouse(ctx, h, time) {
+    // casinha de cachorro em pixel art: paredes de madeira, telhado vermelho, porta em arco e plaquinha
+    const shakeX = h.hit ? (Math.random() - 0.5) * 2 : 0;
+    const w = 40, X = Math.round(h.x + shakeX), Y = Math.round(h.y + 6);
+    const dmg = 1 - h.hp / h.maxHp;
+    ctx.fillStyle = 'rgba(0,0,0,0.3)';
+    ctx.beginPath(); ctx.ellipse(h.x, Y, w * 0.6, 5, 0, 0, TAU); ctx.fill();
+    // paredes
+    ctx.fillStyle = '#5a3418'; ctx.fillRect(X - 17, Y - 24, 34, 24);
+    ctx.fillStyle = '#b8743c'; ctx.fillRect(X - 16, Y - 23, 32, 22);
+    ctx.fillStyle = '#9c5e2c'; for (let i = 0; i < 4; i++) ctx.fillRect(X - 16, Y - 20 + i * 5, 32, 1);
+    // porta em arco
+    ctx.fillStyle = '#2a160a';
+    ctx.beginPath(); ctx.moveTo(X - 6, Y - 1); ctx.lineTo(X - 6, Y - 11); ctx.arc(X, Y - 11, 6, Math.PI, 0); ctx.lineTo(X + 6, Y - 1); ctx.closePath(); ctx.fill();
+    // telhado
+    ctx.fillStyle = '#6a1414';
+    ctx.beginPath(); ctx.moveTo(X - 22, Y - 22); ctx.lineTo(X, Y - 40); ctx.lineTo(X + 22, Y - 22); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#d03a30';
+    ctx.beginPath(); ctx.moveTo(X - 19, Y - 23); ctx.lineTo(X, Y - 38); ctx.lineTo(X + 19, Y - 23); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = '#f06050'; ctx.fillRect(X - 2, Y - 37, 4, 3);
+    // plaquinha com ossinho
+    ctx.fillStyle = '#e8d8b0'; ctx.fillRect(X - 7, Y - 31, 14, 5);
+    ctx.fillStyle = '#7a5a30'; ctx.fillRect(X - 4, Y - 29, 8, 1); ctx.fillRect(X - 5, Y - 30, 2, 3); ctx.fillRect(X + 3, Y - 30, 2, 3);
+    // tigela na frente
+    ctx.fillStyle = '#3070c0'; ctx.fillRect(X + 10, Y - 3, 7, 3); ctx.fillStyle = '#c08040'; ctx.fillRect(X + 11, Y - 4, 5, 1);
+    // rachaduras conforme apanha
+    if (dmg > 0.3) { ctx.fillStyle = '#3a1e0c'; ctx.fillRect(X - 12, Y - 18, 1, 6); ctx.fillRect(X - 11, Y - 13, 3, 1); }
+    if (dmg > 0.6) { ctx.fillStyle = '#3a1e0c'; ctx.fillRect(X + 9, Y - 21, 1, 8); ctx.fillRect(X + 7, Y - 15, 3, 1); ctx.fillStyle = '#4a1010'; ctx.fillRect(X - 8, Y - 30, 4, 3); }
+    if (h.hit) { ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgba(255,60,60,0.3)'; ctx.fillRect(X - 22, Y - 40, 44, 40); ctx.globalCompositeOperation = 'source-over'; }
+    const pct = Math.max(0, h.hp / h.maxHp), bw = 40, top = Y - 48;
+    ctx.fillStyle = '#120a18'; ctx.fillRect(h.x - bw / 2 - 1, top - 1, bw + 2, 5);
+    ctx.fillStyle = pct > 0.5 ? '#60e070' : pct > 0.25 ? '#ffb030' : '#ff4040'; ctx.fillRect(h.x - bw / 2, top, bw * pct, 3);
+    ctx.save(); ctx.translate(h.x, top - 6); ctx.scale(0.5, 0.5); drawText(ctx, 'CASINHA', 0, 0, '#ffe0a0', 1, '#120a18', 'center'); ctx.restore();
+  }
+
+  // Danças sincronizadas: 2+ cachorros dançando a MESMA dança perto um do outro entram no mesmo ritmo
+  // e ganham uma pista de dança colorida no chão.
+  syncDances(ctx, players, time) {
+    const dancers = players.filter(p => (p.dance || p.dn) && !p.dead && !p.down);
+    if (dancers.length < 2) return;
+    if (!this._danceSync) this._danceSync = new Map();
+    const used = new Set();
+    for (const a of dancers) {
+      if (used.has(a)) continue;
+      const id = a.dance || a.dn;
+      const group = dancers.filter(b => (b.dance || b.dn) === id && Math.hypot(b.x - a.x, b.y - a.y) < 70);
+      if (group.length < 2) continue;
+      group.forEach(g => used.add(g));
+      // mesmo início de dança para todos do grupo => passos iguais
+      let t0 = Infinity;
+      for (const g of group) { const st = this._dogAnim && this._dogAnim.get(g.id); if (st && st.danceT0 !== undefined && st.danceId === id) t0 = Math.min(t0, st.danceT0); }
+      if (t0 !== Infinity) for (const g of group) { const st = this._dogAnim && this._dogAnim.get(g.id); if (st && st.danceId === id) st.danceT0 = t0; }
+      // pista de dança: ladrilhos coloridos piscando no ritmo
+      const cx = group.reduce((s, g) => s + g.x, 0) / group.length, cy = group.reduce((s, g) => s + g.y, 0) / group.length;
+      const span = Math.max(...group.map(g => Math.hypot(g.x - cx, g.y - cy))) + 22;
+      const cols = ['#ff4f8b', '#ffd040', '#40d0ff', '#80ff70', '#b070ff'];
+      const beat = Math.floor(time * 4);
+      ctx.save();
+      ctx.globalAlpha = 0.32;
+      const T = 8;
+      for (let gx = -span; gx <= span; gx += T) for (let gy = -span * 0.7; gy <= span * 0.7; gy += T) {
+        if ((gx * gx) / (span * span) + (gy * gy) / (span * span * 0.49) > 1) continue;
+        const k = (Math.floor(gx / T) * 7 + Math.floor(gy / T) * 13 + beat) % cols.length;
+        ctx.fillStyle = cols[(k + cols.length) % cols.length];
+        ctx.fillRect(Math.round(cx + gx), Math.round(cy + gy), T - 1, T - 1);
+      }
+      ctx.restore();
+      if (Math.random() < 0.15) this.part({ x: cx + (Math.random() - 0.5) * span * 2, y: cy - 30 - Math.random() * 20, vy: 20, vx: (Math.random() - 0.5) * 20, g: 30, life: 1.2, color: cols[Math.floor(Math.random() * cols.length)], size: 1.4 });
     }
   }
 
@@ -1032,6 +1164,18 @@ export class Renderer {
         ctx.strokeStyle = `rgba(255,${150 + Math.round(pulse * 70)},70,${0.75 + prog * 0.25})`; ctx.lineWidth = 1.3; ell(rx); ctx.stroke();
         // borda interna do progresso
         if (prog > 0.05) { ctx.strokeStyle = `rgba(255,200,90,${0.35 + prog * 0.4})`; ctx.lineWidth = 0.8; ell(rx * prog); ctx.stroke(); }
+        ctx.restore();
+        break;
+      }
+      case 'heal': {
+        const pulse = 0.5 + 0.5 * Math.sin(time * 5);
+        ctx.save();
+        ctx.fillStyle = `rgba(120,255,190,${0.12 + pulse * 0.08})`;
+        ctx.beginPath(); ctx.ellipse(z.x, z.y, z.r, z.r * 0.85, 0, 0, TAU); ctx.fill();
+        ctx.strokeStyle = `rgba(160,255,210,${0.6 + pulse * 0.3})`; ctx.lineWidth = 1.2; ctx.setLineDash([3, 2]);
+        ctx.beginPath(); ctx.ellipse(z.x, z.y, z.r, z.r * 0.85, 0, 0, TAU); ctx.stroke(); ctx.setLineDash([]);
+        ctx.font = '14px sans-serif'; ctx.textAlign = 'center'; ctx.fillText('🍦', z.x, z.y + 4 + Math.sin(time * 3) * 1.5);
+        if (Math.random() < 0.2) this.part({ x: z.x + (Math.random() - 0.5) * z.r * 1.6, y: z.y + (Math.random() - 0.5) * z.r, vy: -14, life: 0.6, color: '#a0ffd0', size: 1.2 });
         ctx.restore();
         break;
       }

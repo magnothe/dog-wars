@@ -6,6 +6,10 @@ import { DOG_MAP } from '../data/dogs.js';
 import { WEAPON_MAP, WEAPONS } from '../data/weapons.js';
 import { enemyDef, BOSSES } from '../data/cats.js';
 import { GAMBLE_SLICES, GAMBLE_MIN_WAVE, gambleCost } from '../data/gamble.js';
+import { cleanDance } from '../data/dances.js';
+import { MODE_MAP, cleanMode, cleanMutators, applyMutators, BOSS_RUSH, kingCost, kingUnlocked, KING_BOSSES } from '../data/modes.js';
+import { CATS } from '../data/cats.js';
+import { synergiesFor, ELITE_NAMES, ELITE_AFFIXES } from '../data/synergies.js';
 import { CARDS, CARD_MAP, freshMods } from '../data/upgrades.js';
 import { RARITIES } from '../data/rarity.js';
 import { EVENTS } from '../data/meta.js';
@@ -19,7 +23,7 @@ const TAU = Math.PI * 2;
 const GRID = 32;
 
 export class World {
-  constructor({ mapId = 'park', seed = 1, eventId = null, online = false } = {}) {
+  constructor({ mapId = 'park', seed = 1, eventId = null, online = false, mode = 'classic', mutators = [] } = {}) {
     this.mapId = MAP_MAP[mapId] ? mapId : 'park';
     this.mapDef = MAP_MAP[this.mapId];
     this.seed = seed;
@@ -27,6 +31,16 @@ export class World {
     this.map = generateMap(this.mapDef.layout, seed);
     this.event = eventId ? EVENTS.find(e => e.id === eventId) || null : null;
     this.ev = this.event ? { ...this.event.mods } : {};
+    // modo de jogo e mutadores
+    this.mode = cleanMode(mode);
+    this.modeDef = MODE_MAP[this.mode];
+    this.mutators = cleanMutators(mutators);
+    this.mutBonus = applyMutators(this.ev, this.mutators);
+    this.victoryWave = this.modeDef.victoryWave || 0;
+    this.timeLimit = this.modeDef.timeLimit || 0;
+    this.house = null;        // Defesa da Casinha
+    this.midEventT = 30;      // eventos no meio da onda (gato dourado, chuva de petiscos, sorveteiro)
+    this.king = null;         // Versus: { id, name, energy, max, boss }
     this.online = online;
     this.players = [];
     this.enemies = [];
@@ -62,6 +76,49 @@ export class World {
     this.grid = new Map();
     this.inputs = new Map();
     this.sc = scaling(1, 1);
+    if (this.mode === 'defense') {
+      const s = this.map.playerSpawn;
+      this.house = { x: s.x, y: s.y - 30, r: 13, hp: 4000, maxHp: 4000, hitT: 0 };
+    }
+  }
+
+  // ------------------------------------------------------------ alvo dos gatos (casinha na Defesa)
+  enemyTarget(e) {
+    const t = this.nearestPlayer(e.x, e.y);
+    const h = this.house;
+    if (!h || h.hp <= 0) return t;
+    if (!t) return h;
+    const dp = Math.hypot(t.x - e.x, t.y - e.y), dh = Math.hypot(h.x - e.x, h.y - e.y);
+    // 2 de cada 3 gatos vão atrás da casinha, a não ser que um cachorro esteja bem do lado
+    if (e.id % 3 !== 0 && dp > 46) return h;
+    return dp < dh ? t : h;
+  }
+
+  damageHouse(amount, src) {
+    const h = this.house;
+    if (!h || h.hp <= 0 || this.over) return;
+    h.hp = Math.max(0, h.hp - amount);
+    h.hitT = 0.15;
+    this.emit({ type: 'house_hit', x: h.x, y: h.y, v: Math.round(amount) });
+    if (h.hp <= 0) { this.emit({ type: 'msg', text: 'A CASINHA FOI DESTRUÍDA!', color: '#ff5050', big: true }); this.endGame(); }
+  }
+
+  // ------------------------------------------------------------ sinergias de cartas
+  updateSynergies(p) {
+    const list = synergiesFor(p.taken);
+    const syn = {}, flags = {};
+    for (const s of list) {
+      for (const [k, v] of Object.entries(s.bonus)) syn[k] = (syn[k] || 0) + v;
+      if (s.flag) flags[s.flag] = true;
+      if (!(p.synergies || []).includes(s.id)) {
+        this.emit({ type: 'msg', pid: p.id, text: `SINERGIA: ${s.name.toUpperCase()}!`, color: '#80ffd0', big: true });
+        this.emit({ type: 'synergy', pid: p.id, id: s.id, name: p.name });
+        this.emit({ type: 'sfx', s: 'evolve', x: p.x, y: p.y });
+      }
+    }
+    p.synergies = list.map(s => s.id);
+    p.syn = syn; p.synFlags = flags;
+    computeStats(p, this.ev);
   }
 
   // ------------------------------------------------------------ jogadores
@@ -91,7 +148,7 @@ export class World {
   }
 
   getPlayer(id) { return this.players.find(p => p.id === id); }
-  alivePlayers() { return this.players.filter(p => !p.down && !p.dead); }
+  alivePlayers() { return this.players.filter(p => !p.down && !p.dead && p.connected !== false); }
 
   setInput(id, input) {
     const cur = this.inputs.get(id);
@@ -101,6 +158,7 @@ export class World {
     const l = Math.hypot(cur.mx, cur.my); if (l > 1) { cur.mx /= l; cur.my /= l; }
     if (Number.isFinite(input.aim)) cur.aim = input.aim;
     cur.firing = !!input.firing;
+    if (p && p.dance && (l > 0.1 || cur.firing)) p.dance = null; // andar ou atirar interrompe a dança
     if (p && p.clientAuth && Number.isFinite(input.x) && Number.isFinite(input.y) && !p.down && !p.dead) {
       p.x = clampNum(input.x, 0, this.map.w); p.y = clampNum(input.y, 0, this.map.h);
       p.vx = clampNum(input.vx || 0, -500, 500); p.vy = clampNum(input.vy || 0, -500, 500);
@@ -108,9 +166,44 @@ export class World {
     }
   }
 
+  // ------------------------------------------------------------ Versus: Rei dos Gatos
+  setKing(id, name) { this.king = { id, name: String(name || 'Rei').slice(0, 14), energy: 0, max: 0, boss: false, summoned: 0 }; }
+
+  kingAction(a, arg) {
+    const k = this.king;
+    if (!k || this.over || this.phase !== 'combat' || a !== 'summon' || !arg) return;
+    const x = +arg.x || 0, y = +arg.y || 0;
+    // ponto de nascimento mais perto do clique, mas longe dos cachorros
+    let best = null, bd = Infinity;
+    for (const s of this.map.spawns) {
+      if (this.alivePlayers().some(q => Math.hypot(q.x - s.x, q.y - s.y) < 90)) continue;
+      const d = Math.hypot(s.x - x, s.y - y);
+      if (d < bd) { bd = d; best = s; }
+    }
+    if (!best) best = this.farSpawn(90);
+    if (arg.boss) {
+      if (!k.boss || !KING_BOSSES(this.wave).includes(arg.t)) return;
+      k.boss = false;
+      this.spawnEnemy(arg.t, best.x, best.y);
+      this.emit({ type: 'msg', text: `${k.name} invocou um CHEFE!`, color: '#ff5050', big: true });
+      return;
+    }
+    const c = CATS.find(q => q.id === arg.t);
+    if (!c || !kingUnlocked(c, this.wave)) return;
+    const cost = kingCost(c);
+    if (k.energy < cost) return;
+    k.energy -= cost; k.summoned++;
+    const group = c.behavior === 'swarm' ? 3 : 1;
+    for (let i = 0; i < group; i++) this.spawnEnemy(c.id, best.x + (this.rng() - 0.5) * 20, best.y + (this.rng() - 0.5) * 20);
+    this.emit({ type: 'king_summon', x: best.x, y: best.y, t: c.id });
+  }
+
   action(id, a, arg) {
+    if (this.king && id === this.king.id) return this.kingAction(a, arg);
     const p = this.getPlayer(id);
     if (!p || this.over) return;
+    if (a === 'dance') { const d = cleanDance(arg); p.dance = d && !p.down && !p.dead ? d : null; return; }
+    if (a === 'ability' || a === 'dodge') p.dance = null;
     if (a === 'ability') this.useAbility(p);
     else if (a === 'dodge') { if (tryDodge(p, this.inputs.get(id))) { p.dodges++; p.invulnT = Math.max(p.invulnT, 0.26); this.emit({ type: 'sfx', s: 'dodge', x: p.x, y: p.y }); } }
     else if (a === 'interact') this.interact(p);
@@ -134,6 +227,7 @@ export class World {
     const J = p.jack;
     switch (sl.id) {
       case 'jackpot': {
+        p.jackpots = (p.jackpots || 0) + 1;
         const w = WEAPON_MAP[p.weaponId];
         const canEvo = w.evo && !p.evolved.includes(p.weaponId);
         if (p.weaponLevel >= 5 && !canEvo) { J.dmg += 0.4; J.proj += 1; ev.extra = 'Arma já no máximo: +40% de dano e +1 projétil!'; }
@@ -157,6 +251,7 @@ export class World {
         const c = this.rng.pick(pool);
         c.apply(p.mods, p); p.taken.push(c.id);
         ev.consolation = c.name;
+        this.updateSynergies(p);
         break;
       }
       default: break;
@@ -330,13 +425,14 @@ export class World {
 
   healPlayer(p, amt) {
     if (p.dead || p.down) return;
+    if (this.ev.noHeal) return;
     const before = p.hp;
     p.hp = Math.min(p.maxHp, p.hp + amt);
     if (p.hp - before >= 1) this.emit({ type: 'healnum', x: p.x, y: p.y - 10, v: Math.round(p.hp - before) });
   }
 
   damagePlayer(p, amount, src) {
-    if (p.down || p.dead || this.over || p.godMode) return false;
+    if (p.down || p.dead || this.over || p.godMode || p.connected === false) return false;
     if (p.invulnT > 0 || p.dodgeT > 0 || p.vortexT > 0 || p.jumpT > 0) return false;
     if (p.shieldT > 0) { this.emit({ type: 'shield', x: p.x, y: p.y }); p.invulnT = 0.3; return false; }
     const dmg = amount * (1 - p.armor);
@@ -385,6 +481,21 @@ export class World {
       frozenT: 0, bubbleT: 0, slipT: 0, stunT: 0, markT: 0, burnT: 0, burnDps: 0, burnBy: null,
       elite, boss: isBoss, mini: !!def.mini, invis: false, summoned: !!opts.summoned,
     };
+    if (this.ev.enemyHpMul) e.maxHp = Math.round(e.maxHp * this.ev.enemyHpMul);
+    if (elite && this.rng() < 0.35) {
+      const af = ELITE_AFFIXES[Math.floor(this.rng() * ELITE_AFFIXES.length)];
+      e.eliteName = ELITE_NAMES[Math.floor(this.rng() * ELITE_NAMES.length)];
+      e.affix = af.id; e.affixColor = af.color;
+      if (af.speed) e.speed *= af.speed;
+      if (af.hp) e.maxHp = Math.round(e.maxHp * af.hp);
+      if (af.r) e.r *= af.r;
+      if (af.regen) e.regen = af.regen;
+      if (af.vamp) e.vamp = true;
+      if (af.boomOnDeath) e.boomOnDeath = true;
+      e.named = true;
+      this.emit({ type: 'msg', text: `${e.eliteName} (${af.name}) apareceu!`, color: af.color });
+    }
+    if (opts.golden) { e.golden = true; e.goldT = 11; e.maxHp = Math.round(e.maxHp * 1.6); e.speed *= 1.35; }
     if (isBoss) {
       // a vida do chefe nunca é menor que a do chefe anterior (a lista de chefes se repete em ciclo)
       const tier = def.mini ? 'mini' : 'main';
@@ -460,7 +571,7 @@ export class World {
   nearestPlayer(x, y) {
     let best = null, bd = Infinity;
     for (const p of this.players) {
-      if (p.down || p.dead) continue;
+      if (p.down || p.dead || p.connected === false) continue;
       const d = (p.x - x) ** 2 + (p.y - y) ** 2;
       if (d < bd) { bd = d; best = p; }
     }
@@ -504,6 +615,13 @@ export class World {
     e.dead = true;
     this.totalKilled++;
     const def = e.def;
+    if (e.golden) {
+      const v = 15 + this.wave * 6;
+      for (let i = 0; i < 10; i++) this.addPickup('bone', e.x, e.y, v, 30);
+      this.addPickup('heart', e.x, e.y, 1);
+      this.emit({ type: 'msg', text: `${p ? p.name : 'Alguém'} pegou o GATO DOURADO!`, color: '#ffd040', big: true });
+    }
+    if (e.boomOnDeath) this.explodeAt(e.x, e.y, 34, 0, null, { color: '#ff6040' }), this.explodeHurtPlayers(e.x, e.y, 34, e.dmg * 1.2);
     const waveMul = 1 + this.wave * 0.02;
     const pts = Math.round(def.score * waveMul * (e.elite ? 3 : 1));
     this.score += pts;
@@ -533,7 +651,7 @@ export class World {
     }
     if (e.boss) {
       this.emit({ type: 'boss_dead', name: def.name, x: e.x, y: e.y, mini: !!def.mini });
-      for (const q of this.players) { q.bosses++; if (!def.mini) q.bossKills++; if (e.type === 'rainha') q.queenKills++; }
+      for (const q of this.players) { q.bosses++; q.bossTypes = q.bossTypes || {}; q.bossTypes[e.type] = (q.bossTypes[e.type] || 0) + 1; if (!def.mini) q.bossKills++; if (e.type === 'rainha') q.queenKills++; }
       this.explodeAt(e.x, e.y, def.mini ? 28 : 40, 0, null, { color: '#ffe0a0' });
       this.emit({ type: 'shake', v: def.mini ? 3 : 5 });
       if (this.boss === e) this.boss = this.enemies.find(o => o.boss && !o.dead && o !== e) || null;
@@ -606,6 +724,7 @@ export class World {
         if (dmg > 0) this.damageEnemy(e, dmg * (1 - 0.4 * Math.min(1, d / r)), p, { noCrit: !p });
         if (o.knock) this.knock(e, dx / d * o.knock, dy / d * o.knock);
         if (o.bubble && !e.boss) e.bubbleT = Math.max(e.bubbleT, o.bubble);
+        if (o.freeze && !e.boss) e.frozenT = Math.max(e.frozenT, o.freeze);
       }
     }
     if (o.pushPlayers) for (const q of this.alivePlayers()) {
@@ -758,7 +877,7 @@ export class World {
           if (pr.freeze && this.rng() < pr.freeze) e.frozenT = Math.max(e.frozenT, e.boss ? 0.4 : 1.5);
         }
         if (pr.hitExplode) this.explodeAt(e.x, e.y, pr.hitExplode.r, pr.hitExplode.dmg * (p ? p.dmgMul : 1), p, { color: '#80c0ff' });
-        if (pr.explosive && this.rng() < pr.explosive) this.explodeAt(e.x, e.y, 24, pr.dmg * 0.8, p, { color: '#ff9040' });
+        if (pr.explosive && this.rng() < pr.explosive) this.explodeAt(e.x, e.y, 24, pr.dmg * 0.8, p, p && p.synFlags && p.synFlags.frostboom ? { color: '#80e0ff', freeze: 1.2 } : { color: '#ff9040' });
         if (pr.bounce > 0) {
           pr.bounce--;
           let best = null, bd = 160 * 160;
@@ -802,6 +921,10 @@ export class World {
   updateZones(dt) {
     for (const z of this.zones) {
       z.t -= dt;
+      if (z.kind === 'heal') {
+        for (const q of this.alivePlayers()) if (Math.hypot(q.x - z.x, q.y - z.y) < z.r) { const pr = this.ev.noHeal; this.ev.noHeal = false; this.healPlayer(q, q.maxHp * 0.07 * dt); this.ev.noHeal = pr; }
+        continue;
+      }
       if (z.kind === 'warn_circle') {
         if (z.t <= 0) {
           for (const p of this.alivePlayers()) if (Math.hypot(p.x - z.x, p.y - z.y) < z.r + p.r * 0.5) this.damagePlayer(p, z.dmg, null);
@@ -908,8 +1031,8 @@ export class World {
 
   collect(k, p) {
     if (k.kind === 'bone') {
-      // ossinhos são compartilhados com toda a equipe
-      for (const q of this.players) {
+      // ossinhos são compartilhados com toda a equipe (na Corrida de Ossos, só quem pegou)
+      for (const q of (this.mode === 'race' ? [p] : this.players)) {
         const mul = q.gold * (this.ev.boneMul || 1) * (q.buffs.gold2 > 0 ? 2 : 1);
         q.bones += k.v * mul;
       }
@@ -975,7 +1098,7 @@ export class World {
       c.apply(p.mods, p);
       p.taken.push(id);
     }
-    computeStats(p, this.ev);
+    this.updateSynergies(p);
     if (p._healPct) { if (!p.down && !p.dead) this.healPlayer(p, p.maxHp * p._healPct); p._healPct = 0; }
     p.cards = null;
     p.pendingPicks--;
@@ -986,9 +1109,18 @@ export class World {
   // ------------------------------------------------------------ ondas
   startWave() {
     this.wave++;
-    this.sc = scaling(this.wave, this.players.length);
+    // Modo Chefão: cada onda vale por ~2,5 ondas normais na força dos gatos
+    const effWave = this.mode === 'bossrush' ? Math.round(this.wave * 2.5) + 2 : this.wave;
+    this.sc = scaling(effWave, this.players.length);
     this.atkMul = this.sc.atk;
-    const plan = buildWave(this.wave, this.mapDef, this.ev, this.players.length, this.rng);
+    const plan = buildWave(effWave, this.mapDef, this.ev, this.players.length, this.rng);
+    if (this.mode === 'bossrush') {
+      plan.boss = BOSS_RUSH[(this.wave - 1) % BOSS_RUSH.length];
+      plan.queue = plan.queue.filter((_, i) => i % 7 === 0); // só uma escolta pequena
+    }
+    if (this.king) { plan.queue = []; plan.duration = 45; this.king.energy = this.king.max = 40 + this.wave * 12; this.king.boss = this.wave % 3 === 0; plan.boss = null; }
+    if (this.house && this.wave === 1) { const k = 1 + 0.5 * (this.players.length - 1); this.house.maxHp = Math.round(this.house.maxHp * k); this.house.hp = this.house.maxHp; }
+    if (this.house && this.wave > 1) this.house.hp = Math.min(this.house.maxHp, this.house.hp + this.house.maxHp * 0.15); // conserto entre ondas
     this.spawnQueue = plan.queue;
     this.waveDuration = plan.duration;
     this.waveT = 0;
@@ -1041,6 +1173,8 @@ export class World {
     } else if (this.phase === 'combat') {
       this.waveT += dt;
       const alive = this.enemies.length;
+      this.updateMidEvents(dt);
+      if (this.king) this.king.energy = Math.min(this.king.max * 1.5, this.king.energy + this.king.max * 0.012 * dt);
       const cap = 70 + 18 * (this.players.length - 1);
       while (this.spawnQueue.length && this.spawnQueue[0].at <= this.waveT && alive < cap) {
         const q = this.spawnQueue.shift();
@@ -1051,11 +1185,15 @@ export class World {
         }
       }
       // se tudo foi morto antes do tempo, adianta o restante da fila
-      if (!this.enemies.length && this.spawnQueue.length && this.waveT > 2) {
+      if (!this.enemies.some(e => !e.golden) && this.spawnQueue.length && this.waveT > 2) {
         const shift = this.spawnQueue[0].at - this.waveT;
         if (shift > 1.5) for (const q of this.spawnQueue) q.at -= shift - 1;
       }
-      if (!this.spawnQueue.length && !this.enemies.length) this.clearWave();
+      if (!this.spawnQueue.length && !this.enemies.some(e => !e.golden) && !(this.king && this.waveT < this.waveDuration)) {
+        for (const e of this.enemies) if (e.golden) { e.dead = true; this.emit({ type: 'msg', text: 'O gato dourado fugiu!', color: '#c0a040' }); }
+        this.enemies = this.enemies.filter(e => !e.dead);
+        this.clearWave();
+      }
     }
   }
 
@@ -1063,7 +1201,7 @@ export class World {
     const bonus = 5 + this.wave * 2;
     this.score += 100 * this.wave;
     for (const p of this.players) {
-      p.bones += bonus * p.gold * (this.ev.boneMul || 1);
+      if (this.mode !== 'race') p.bones += bonus * p.gold * (this.ev.boneMul || 1);
       p.score += 100 * this.wave;
       if (!p.dead) p.pendingPicks++;
     }
@@ -1074,7 +1212,7 @@ export class World {
     this.emit({ type: 'wave_clear', n: this.wave, bonus });
     this.phase = 'cards';
     this.phaseT = 0;
-    if (this.wave === VICTORY_WAVE && !this.endless) {
+    if (this.victoryWave && this.wave === this.victoryWave && !this.endless) {
       this.phase = 'victory';
       this.votes.clear();
       const t = this.victoryTally();
@@ -1127,6 +1265,7 @@ export class World {
     if (this.flowT <= 0) {
       this.flowT = 0.25;
       const ts = this.alivePlayers();
+      if (this.house && this.house.hp > 0) ts.push(this.house);
       if (ts.length) this.flow = computeFlow(this.map, ts, this.flow);
     }
 
@@ -1175,6 +1314,8 @@ export class World {
 
     for (const e of this.enemies) {
       if (e.dead) continue;
+      if (e.golden) { this.updateGolden(e, dt); continue; }
+      if (e.regen && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * e.regen * dt);
       if (e.boss) updateBoss(this, e, dt); else updateEnemy(this, e, dt);
     }
     this.enemies = this.enemies.filter(e => !e.dead);
@@ -1185,7 +1326,50 @@ export class World {
     this.updateMapHazards(dt);
     this.updateWaves(dt);
 
-    if (this.players.length && this.players.every(p => p.dead || p.down)) this.endGame();
+    const active = this.players.filter(p => p.connected !== false);
+    if (active.length && active.every(p => p.dead || p.down)) this.endGame();
+    if (this.timeLimit && this.time >= this.timeLimit && !this.over) { this.won = true; this.emit({ type: 'msg', text: 'TEMPO ESGOTADO!', color: '#ffd040', big: true }); this.endGame(); }
+    if (this.house && this.house.hitT > 0) this.house.hitT -= dt;
+  }
+
+  // ------------------------------------------------------------ gato dourado e eventos no meio da onda
+  updateGolden(e, dt) {
+    e.t += dt; e.goldT -= dt; e.flashT = Math.max(0, (e.flashT || 0) - dt);
+    if (e.goldT <= 0) { e.dead = true; this.emit({ type: 'msg', text: 'O gato dourado fugiu!', color: '#c0a040' }); this.emit({ type: 'puff', x: e.x, y: e.y, c: '#ffd040' }); return; }
+    const t = this.nearestPlayer(e.x, e.y);
+    let mx = Math.cos(e.t * 1.3 + e.id), my = Math.sin(e.t * 1.1 + e.id);
+    if (t) { const dx = e.x - t.x, dy = e.y - t.y, d = Math.hypot(dx, dy) || 1; if (d < 140) { mx = dx / d + mx * 0.3; my = dy / d + my * 0.3; } }
+    const l = Math.hypot(mx, my) || 1;
+    e.x += (mx / l) * e.speed * dt; e.y += (my / l) * e.speed * dt;
+    e.facing = mx < 0 ? -1 : 1; e.state = 'move';
+    e.x = Math.max(20, Math.min(this.map.w - 20, e.x)); e.y = Math.max(20, Math.min(this.map.h - 20, e.y));
+    collideCircle(this.map, e, e.r);
+  }
+
+  updateMidEvents(dt) {
+    if (this.wave < 3 || this.mode === 'bossrush' || this.king) return;
+    this.midEventT -= dt;
+    if (this.midEventT > 0) return;
+    this.midEventT = 32 + this.rng() * 18;
+    const ps = this.alivePlayers();
+    if (!ps.length) return;
+    const roll = this.rng();
+    if (roll < 0.4) {
+      const s = this.farSpawn(120);
+      this.spawnEnemy('laranja', s.x, s.y, { golden: true });
+      this.emit({ type: 'msg', text: 'UM GATO DOURADO APARECEU! Pegue antes que ele fuja!', color: '#ffd040', big: true });
+    } else if (roll < 0.7) {
+      for (const q of ps) for (let i = 0; i < 4; i++) this.addPickup(i === 0 && !this.ev.noHeal ? 'heart' : 'bone', q.x + (this.rng() - 0.5) * 120, q.y + (this.rng() - 0.5) * 90, 6 + this.wave, 25);
+      this.emit({ type: 'msg', text: 'CHUVA DE PETISCOS!', color: '#ffb0e0', big: true });
+    } else {
+      const q = ps[Math.floor(this.rng() * ps.length)];
+      this.addZone({ kind: 'heal', x: q.x + (this.rng() - 0.5) * 60, y: q.y + (this.rng() - 0.5) * 40, r: 34, t: 10 });
+      this.emit({ type: 'msg', text: 'O SORVETEIRO CHEGOU! Fique no círculo para se curar.', color: '#80ffd0', big: true });
+    }
+  }
+
+  explodeHurtPlayers(x, y, r, dmg) {
+    for (const q of this.alivePlayers()) if (Math.hypot(q.x - x, q.y - y) < r) this.damagePlayer(q, dmg, null);
   }
 
   endGame() {
@@ -1202,7 +1386,10 @@ export class World {
       bosses: p.bosses, bossKills: p.bossKills, queenKills: p.queenKills, evolutions: p.evolutions, mapId: this.mapId,
       coop: this.players.length > 1, players: this.players.length, dogId: p.dogId, weaponId: p.weaponId, level: p.level,
       dmgDealt: Math.round(p.dmgDealt), eventId: this.event ? this.event.id : null,
-      won: this.won, endless: this.endless, spins: p.spins, spinBosses: p.spinBosses,
+      bossTypes: p.bossTypes || {}, gold: !!p.gold,
+      won: this.won, endless: this.endless, spins: p.spins, spinBosses: p.spinBosses, mode: this.mode, mutators: this.mutators,
+      jackpots: p.jackpots || 0, race: this.mode === 'race' ? this.players.map(q => ({ name: q.name, bones: Math.round(q.bones), me: q === p })).sort((x, y) => y.bones - x.bones) : null,
+      house: this.house ? Math.round(this.house.hp / this.house.maxHp * 100) : null,
     };
   }
 

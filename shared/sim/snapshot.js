@@ -47,13 +47,22 @@ export function makeSnapshot(w) {
       hp: R(p.hp), maxHp: p.maxHp, down: p.down ? 1 : 0, dead: p.dead ? 1 : 0, level: p.level, xp: R(p.xp), xpNext: p.xpNext,
       bones: R(p.bones), kills: p.kills, score: R(p.score), pend: p.pendingPicks, cards: p.cards, tp: p.tp, dashSeq: p.dashSeq || 0,
       dashSpeed: p.dashSpeed, dashDir: p.dashT > 0 ? p.dashDir : null, ev: p.evolved, buffs: compactBuffs(p.buffs), speed: R(p.speed),
-      dodgeCdMul: p.dodgeCdMul, connected: p.connected ? 1 : 0, wl: p.weaponLevel, taken: p.taken.length, sw: p.spunWave || 0,
+      dodgeCdMul: p.dodgeCdMul, connected: p.connected ? 1 : 0, rc: !p.connected && p.leftAt ? Math.max(0, 300 - Math.floor((Date.now() - p.leftAt) / 1000)) : 0, wl: p.weaponLevel, taken: p.taken.length, sw: p.spunWave || 0, tk: p.taken, gd: p.gold ? 1 : 0, dn: p.dance && !p.down && !p.dead ? p.dance : 0,
       shield: p.shieldT > 0 ? 1 : 0, god: p.godMode ? 1 : 0, sdmg: p.superDmg ? 1 : 0, nocd: p.noCd ? 1 : 0,
     };
     for (const f of PLAYER_FIELDS) o[f] = +(p[f] || 0).toFixed(2);
     return o;
   });
+  // inimigos especiais (elite com nome, gato dourado) e estado do modo
+  const EL = [];
+  for (const e of w.enemies) if (!e.dead && (e.named || e.golden)) EL.push({ i: e.id, n: e.eliteName || null, c: e.affixColor || null, g: e.golden ? 1 : 0 });
+  const md = { m: w.mode };
+  if (w.house) md.h = [R(w.house.x), R(w.house.y), R(w.house.hp), w.house.maxHp, w.house.hitT > 0 ? 1 : 0];
+  if (w.timeLimit) md.tl = Math.max(0, +(w.timeLimit - w.time).toFixed(1));
+  if (w.king) md.k = { id: w.king.id, n: w.king.name, e: Math.floor(w.king.energy), mx: w.king.max, b: w.king.boss ? 1 : 0 };
+  if (w.mutators.length) md.mu = w.mutators;
   return {
+    EL, md,
     t: +w.time.toFixed(3), wave: w.wave, ph: PHASES.indexOf(w.phase), cd: +w.countdown.toFixed(2),
     rem: w.spawnQueue.reduce((s, q) => s + q.group, 0) + w.enemies.length, kl: w.totalKilled, sc: R(w.score),
     storm: w.storm ? 1 : 0, over: w.over ? 1 : 0, endless: w.endless ? 1 : 0,
@@ -69,6 +78,14 @@ function compactBuffs(b) {
 }
 
 // ------------------------------------------------------------ cliente
+// aplica nome/cor dos elites e o gato dourado na lista de inimigos lida
+export function decorateEnemies(list, EL) {
+  if (!EL || !EL.length) return list;
+  const m = new Map(EL.map(o => [o.i, o]));
+  for (const e of list) { const o = m.get(e.id); if (o) { e.eliteName = o.n; e.affixColor = o.c; e.golden = !!o.g; e.named = !!o.n; } }
+  return list;
+}
+
 export function readEnemies(arr) {
   const out = [];
   for (let i = 0; i < arr.length; i += 7) {

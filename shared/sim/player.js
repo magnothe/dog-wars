@@ -1,6 +1,7 @@
 import { DOG_MAP } from '../data/dogs.js';
 import { weaponStats } from '../data/weapons.js';
 import { freshJack } from '../data/gamble.js';
+import { masteryBonus } from '../data/progression.js';
 import { collideCircle, zoneAt } from './mapgen.js';
 
 export const DODGE_TIME = 0.26;
@@ -21,13 +22,17 @@ export function computeStats(p, ev = {}) {
   // prêmios da Roleta do Risco somam por cima dos tetos das cartas
   const jack = p.jack || {};
   for (const k in jack) if (k !== 'cdr' && m[k] !== undefined) m[k] += jack[k];
+  // sinergias de cartas (também por cima dos tetos)
+  const syn = p.syn || {};
+  for (const k in syn) if (m[k] !== undefined) m[k] += syn[k];
   p.capMods = m;
   const oldMax = p.maxHp || 0;
-  p.maxHp = Math.round(dog.hp * (1 + m.hp + (perm.hp || 0) * 0.06) * (ev.hpMul || 1));
+  const mb = masteryBonus(p.mastery || 1);
+  p.maxHp = Math.round(dog.hp * (1 + m.hp + mb.hp + (perm.hp || 0) * 0.06) * (ev.hpMul || 1));
   if (oldMax && p.maxHp > oldMax) p.hp += p.maxHp - oldMax;
   p.hp = Math.min(p.hp ?? p.maxHp, p.maxHp);
   p.speed = dog.speed * (1 + m.speed + (perm.speed || 0) * 0.03) * (ev.playerSpeedMul || 1);
-  p.dmgMul = dog.dmg * (1 + m.dmg + (perm.dmg || 0) * 0.05) * (ev.dmgMul || 1);
+  p.dmgMul = dog.dmg * (1 + m.dmg + mb.dmg + (perm.dmg || 0) * 0.05) * (ev.dmgMul || 1);
   p.rateMul = dog.fireRate * (1 + m.rate + (perm.rate || 0) * 0.04);
   p.rangeMul = 1 + m.range;
   p.weapon = weaponStats(p.weaponId, p.weaponLevel, p.evolved.includes(p.weaponId));
@@ -36,7 +41,7 @@ export function computeStats(p, ev = {}) {
   p.regen = m.regen + (perm.regen || 0) * 0.3;
   p.luck = m.luck + (perm.luck || 0) * 0.08;
   p.magnet = 42 * (1 + m.magnet + (perm.magnet || 0) * 0.12);
-  p.cdMul = Math.max(0.5, 1 - m.cdr - (perm.cdr || 0) * 0.04) * (1 - (jack.cdr || 0));
+  p.cdMul = Math.max(0.5, 1 - m.cdr - (perm.cdr || 0) * 0.04) * (1 - (jack.cdr || 0)) * (1 - mb.cdr);
   p.dodgeCdMul = Math.max(0.55, 1 - m.dodgeCdr);
   p.armor = m.armor;
   p.gold = 1 + m.gold + (perm.gold || 0) * 0.08;
@@ -115,13 +120,13 @@ export function newPlayer(id, loadout) {
     id, name: (loadout.name || 'Cão').slice(0, 14), dogId: DOG_MAP[loadout.dogId] ? loadout.dogId : 'dachshund',
     weaponId: loadout.weaponId || 'sausage_launcher', weaponLevel: loadout.weaponLevel || 1,
     skin: loadout.skin || 0, hat: loadout.hat || 'none', collar: loadout.collar || '#e03030',
-    perm: loadout.perm || {}, mods: null, evolved: [], x: 0, y: 0, vx: 0, vy: 0, r: PLAYER_R, aim: 0, facing: 1,
+    perm: loadout.perm || {}, mastery: Math.max(1, Math.min(10, loadout.mastery | 0 || 1)), gold: !!loadout.gold, mods: null, evolved: [], x: 0, y: 0, vx: 0, vy: 0, r: PLAYER_R, aim: 0, facing: 1,
     hp: undefined, maxHp: 0, moving: false, firing: false, fireCd: 0, spin: 0, burstLeft: 0, burstT: 0, dualSide: 1,
     abilityCd: 0, abilityMax: 1, dodgeT: 0, dodgeCd: 0, dodgeDir: { x: 1, y: 0 }, dashT: 0, dashSpeed: 0, dashDir: { x: 1, y: 0 },
     invulnT: 0, flashT: 0, jumpT: 0, vortexT: 0, spinT: 0, shieldT: 0, hoseT: 0, trailT: 0, buffs: {},
     down: false, downT: 0, reviveP: 0, dead: false, xp: 0, level: 1, xpNext: 8, pendingPicks: 0, cards: null, taken: [],
     kills: 0, killsByType: {}, dmgDealt: 0, bones: 0, score: 0, abilitiesUsed: 0, dodges: 0, revives: 0, bossKills: 0,
     bosses: 0, queenKills: 0, evolutions: 0, tp: 0, regenAcc: 0, connected: true,
-    jack: freshJack(), spunWave: 0, spins: 0, spinBosses: 0,
+    jack: freshJack(), spunWave: 0, spins: 0, spinBosses: 0, dance: null,
   };
 }

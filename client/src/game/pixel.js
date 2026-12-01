@@ -226,3 +226,19 @@ export function lightSprite(color = '#ffffff', size = 64) {
   lightCache.set(key, c);
   return c;
 }
+
+// Silhueta tingida de uma cor (cache por canvas + cor)
+const tintCache = new WeakMap();
+export function tintOf(src, color) {
+  let m = tintCache.get(src);
+  if (!m) { m = new Map(); tintCache.set(src, m); }
+  let c = m.get(color);
+  if (c) return c;
+  c = makeCanvas(src.width, src.height);
+  const g = c.getContext('2d');
+  g.drawImage(src, 0, 0);
+  g.globalCompositeOperation = 'source-in';
+  g.fillStyle = color; g.fillRect(0, 0, c.width, c.height);
+  m.set(color, c);
+  return c;
+}
