@@ -889,8 +889,10 @@ export class Renderer {
       const c = f.img instanceof HTMLCanvasElement ? f.img : frameCanvas(art.id, anim, ((fi % count(art.id, anim)) + count(art.id, anim)) % count(art.id, anim));
       if (c) { ctx.globalCompositeOperation = 'lighter'; drawFrame(ctx, whiteOf(c), x, y, sc, flip, 0.55); ctx.globalCompositeOperation = 'source-over'; }
     }
-    if (e.frozenT > 0 && !has(art.id, 'frozen')) {
-      ctx.fillStyle = 'rgba(140,210,255,0.45)'; ctx.fillRect(x - fw / 2, y - fh, fw, fh);
+    // congelado sem animação própria (chefes): tinge só a silhueta do sprite de azul-gelo (antes era um retângulo)
+    if (e.frozenT > 0 && !has(art.id, 'frozen') && !e.invis && f.img) {
+      const c = f.img instanceof HTMLCanvasElement ? f.img : frameCanvas(art.id, anim, ((fi % count(art.id, anim)) + count(art.id, anim)) % count(art.id, anim));
+      if (c) drawFrame(ctx, tintOf(c, '#8cd2ff'), x, y, sc, flip, 0.45);
     }
     if (e.bubbleT > 0) {
       const b = frame('projectiles', 'bubble', 2);

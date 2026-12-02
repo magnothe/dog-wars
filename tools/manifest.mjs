@@ -78,10 +78,13 @@ export const SHEETS = {
     hurt: [113, 515, 690, 635], die: [113, 650, 1360, 760], portrait: one([1150, 12, 1362, 232]) } },
   27: { id: 'gato_imperial', kind: 'boss', noHue: true, anims: {
     run: [62, 40, 1008, 162], roar: [62, 200, 1062, 320], attack: [52, 350, 1230, 468], hurt: [780, 485, 1342, 600],
-    die: [52, 625, 1355, 755], portrait: one([1120, 8, 1365, 268]),
+    die: [clip([52, 627, 192, 755]), [192, 625, 1355, 755]], portrait: one([1120, 8, 1365, 268]),
     proj_orb: [200, 515, 555, 582], fx_orb: one([600, 512, 672, 580]) } },
   28: { id: 'tanque_felino', kind: 'boss', anims: {
-    run: [25, 18, 1142, 135], roar: [42, 140, 968, 256], attack: [40, 262, 1340, 382], missiles: [42, 390, 1168, 512],
+    // ataque: os clarões dos tiros grudam um tanque no outro, então cada quadro é recortado na sua caixa
+    run: [clip([25, 25, 200, 135]), [200, 18, 1142, 135]], roar: [42, 140, 968, 256],
+    attack: [clip([40, 262, 220, 382]), clip([220, 262, 414, 382]), clip([414, 262, 610, 382]), clip([610, 262, 803, 382]),
+      clip([803, 262, 1004, 382]), clip([1004, 262, 1186, 382]), clip([1186, 262, 1360, 382])], missiles: [42, 390, 1168, 512],
     hurt: [42, 513, 982, 640], die: [42, 650, 1160, 760], portrait: one([1183, 5, 1358, 238]) } },
   29: { id: 'rainha', kind: 'boss', noHue: true, anims: {
     run: [25, 115, 410, 218], attack: [433, 120, 890, 218], hurt: [905, 118, 1178, 218], transform: [30, 262, 462, 398],
