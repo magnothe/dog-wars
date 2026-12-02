@@ -23,9 +23,9 @@ export function scaling(n, players, heat = 0) {
     speed: Math.min(1.5, 1 + 0.014 * k),
     atk: Math.max(0.5, 1 - 0.015 * k - 0.01 * h),
     count: (1 + 0.5 * (np - 1)) * (1 + 0.06 * h),
-    // cresce como a vida dos gatos comuns (curva quadrática), para os chefes acompanharem as ondas
-    bossHp: 1.25 * (1 + 0.14 * m + 0.006 * m * m) * (1 + 0.75 * (np - 1)) * (1 + 0.15 * h),
-    bossDmg: dmg * 1.15,
+    // Chefes bem mais resistentes e crescendo forte desde as primeiras ondas
+    bossHp: 2.15 * (1 + 0.25 * k + 0.018 * k * k) * (1 + 0.85 * (np - 1)) * (1 + 0.22 * h),
+    bossDmg: dmg * 1.2,
   };
 }
 

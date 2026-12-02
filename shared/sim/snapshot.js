@@ -60,6 +60,17 @@ export function makeSnapshot(w) {
   if (w.house) md.h = [R(w.house.x), R(w.house.y), R(w.house.hp), w.house.maxHp, w.house.hitT > 0 ? 1 : 0];
   if (w.timeLimit) md.tl = Math.max(0, +(w.timeLimit - w.time).toFixed(1));
   if (w.king) md.k = { id: w.king.id, n: w.king.name, e: Math.floor(w.king.energy), mx: w.king.max, b: w.king.boss ? 1 : 0 };
+  if (w.catBoss) {
+    const cb = w.catBoss, be = w.enemies.find(e => e.id === cb.eid && !e.dead);
+    md.cb = {
+      id: cb.id, n: cb.name, t: cb.type, nt: cb.nextType || cb.type, eid: cb.eid, tp: cb.tp || 0,
+      x: be ? +be.x.toFixed(1) : cb.lastX || 0, y: be ? +be.y.toFixed(1) : cb.lastY || 0,
+      hp: be ? R(be.hp) : 0, mhp: be ? be.maxHp : cb.maxHp || 1, sp: be ? R(be.speed) : 68, r: be ? be.r : 18,
+      atk: be && be.atk ? 1 : 0, arm: be && be.armor ? 1 : 0, ph: be ? be.phase || 1 : 1,
+      c1: +cb.cd1.toFixed(1), m1: cb.max1, c2: +cb.cd2.toFixed(1), m2: cb.max2, c3: +cb.cd3.toFixed(1), m3: cb.max3,
+      kl: cb.kills || 0, dmg: R(cb.dmgDealt || 0),
+    };
+  }
   if (w.mutators.length) md.mu = w.mutators;
   return {
     EL, md,

@@ -192,21 +192,35 @@ function glyphCanvas(ch, color) {
   return c;
 }
 
-export function textWidth(str, scale = 1) { return (String(str).length * 4 - 1) * scale; }
+export function textWidth(str, scale = 1) { return Math.max(4, String(str).length * 3.8) * scale; }
 
+// Desenha texto direto em coordenadas inteiras de tela (1:1 com os pixels da janela),
+// evitando o borrado de esticar glifos 3x5 sob imageSmoothingEnabled e preservando acentos.
 export function drawText(ctx, str, x, y, color = '#fff', scale = 1, outline = '#120a18', align = 'left') {
-  str = String(str).toUpperCase().split('').map(ch => ACCENT[ch] || ch).join('');
-  const w = textWidth(str, scale);
-  if (align === 'center') x -= Math.floor(w / 2); else if (align === 'right') x -= w;
-  x = Math.round(x); y = Math.round(y);
+  const s = String(str ?? '');
+  if (!s) return;
+  const m = ctx.getTransform();
+  const wy = y + 2.5 * scale;
+  const sx = Math.round(m.a * x + m.c * wy + m.e);
+  const sy = Math.round(m.b * x + m.d * wy + m.f);
+  const eff = Math.max(0.5, Math.hypot(m.a, m.b) * scale);
+  const fs = Math.max(13, Math.round(eff * 6.8));
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.font = `700 ${fs}px 'VT323', monospace`;
+  ctx.textAlign = align === 'center' ? 'center' : align === 'right' ? 'right' : 'left';
+  ctx.textBaseline = 'middle';
   if (outline) {
-    for (const [ox, oy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [1, 1], [-1, 1], [1, -1], [-1, -1]]) {
-      let cx = x;
-      for (const ch of str) { ctx.drawImage(glyphCanvas(ch, outline), cx + ox * scale, y + oy * scale, 3 * scale, 5 * scale); cx += 4 * scale; }
-    }
+    ctx.lineJoin = 'round';
+    ctx.miterLimit = 2;
+    ctx.lineWidth = Math.max(3, Math.round(fs * 0.24));
+    ctx.strokeStyle = outline;
+    ctx.strokeText(s, sx, sy + 1);
+    ctx.strokeText(s, sx, sy);
   }
-  let cx = x;
-  for (const ch of str) { ctx.drawImage(glyphCanvas(ch, color), cx, y, 3 * scale, 5 * scale); cx += 4 * scale; }
+  ctx.fillStyle = color;
+  ctx.fillText(s, sx, sy);
+  ctx.restore();
 }
 
 // Sprite de luz radial (reutilizado pela iluminação)

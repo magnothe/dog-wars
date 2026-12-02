@@ -20,8 +20,8 @@ import { sfx } from '../game/audio.js';
 import { DANCES, DANCE_MAP } from '../../../shared/data/dances.js';
 import { DancePreview } from './Dance.jsx';
 import { ModePicker, DailyPanel, SeasonPass, MasteryBox, Clans } from './Progress.jsx';
-import { MODE_MAP, dailySetup } from '../../../shared/data/modes.js';
-import { netState, connect, createRoom, joinRoom, leaveRoom, setReady, setRoomMap, startRoom, pushLoadout } from '../game/net.js';
+import { MODE_MAP, dailySetup, PLAYABLE_BOSSES, PLAYABLE_BOSS_MAP } from '../../../shared/data/modes.js';
+import { netState, connect, createRoom, joinRoom, leaveRoom, setReady, setRoomMap, setRoomBossType, startRoom, pushLoadout } from '../game/net.js';
 
 const close = () => ui.set({ menu: null });
 const buyFx = ok => sfx(ok ? 'buy' : 'error');
@@ -602,10 +602,41 @@ function Multiplayer() {
               </select>
             ) : <span>{MAPS.find(m => m.id === room.mapId)?.name}</span>}
           </div>
-          <ModePicker online disabled={!host} mode={room.mode || 'classic'} setMode={m => setRoomMap(room.mapId, room.eventId, m, room.mutators || [])}
-            mutators={room.mutators || []} setMutators={mu => setRoomMap(room.mapId, room.eventId, room.mode || 'classic', mu)} />
+          <ModePicker online disabled={!host} mode={room.mode || 'classic'} setMode={m => setRoomMap(room.mapId, room.eventId, m, room.mutators || [], room.bossId, room.bossType)}
+            mutators={room.mutators || []} setMutators={mu => setRoomMap(room.mapId, room.eventId, room.mode || 'classic', mu, room.bossId, room.bossType)} />
           {room.mode === 'versus' && <div className="note" style={{ color: '#ff9a50' }}>No Versus, o anfitrião ({room.players.find(x => x.id === room.hostId)?.name}) é o Rei dos Gatos e os outros são os cachorros.</div>}
-          {host && <label className="check"><input type="checkbox" checked={!!room.eventId} onChange={e => setRoomMap(room.mapId, e.target.checked ? eventState().ev.id : null, room.mode, room.mutators)} /> Jogar o evento da semana ({eventState().ev.name})</label>}
+          {room.mode === 'catboss' && (() => {
+            const effBossId = room.bossId || room.hostId;
+            const canPickBoss = host || effBossId === net.id;
+            const curBoss = PLAYABLE_BOSS_MAP[room.bossType] || PLAYABLE_BOSS_MAP.rei_maine;
+            const bArt = id => (id === 'persa_gordo' ? 'persa' : id === 'siames_sombra' ? 'siames' : id);
+            return (
+              <div className="room-boss-box frame-mini">
+                <div className="rbb-head">😾 <b>MODO SEJA O CHEFÃO</b> — uma pessoa controla um Gato Chefão gigante e tenta matar os cachorros!</div>
+                <div className="rbb-who">
+                  <span>Quem será o Chefão:</span>
+                  {room.players.map(pl => (
+                    <button key={pl.id} type="button" disabled={!host} className={`rbb-pl ${effBossId === pl.id ? 'sel' : ''}`}
+                      onClick={() => { sfx('click'); setRoomMap(room.mapId, room.eventId, room.mode, room.mutators || [], pl.id, room.bossType); }}>
+                      {effBossId === pl.id ? '😾 ' : '🐶 '}{pl.name}
+                    </button>
+                  ))}
+                </div>
+                <div className="boss-picker">
+                  {PLAYABLE_BOSSES.map(b => (
+                    <button key={b.id} type="button" disabled={!canPickBoss} className={`bp-card ${curBoss.id === b.id ? 'sel' : ''}`}
+                      onClick={() => { sfx('click'); setRoomBossType(b.id); }}>
+                      <Portrait id={bArt(b.id)} size={42} />
+                      <b>{b.name}</b>
+                      <small>{b.role}</small>
+                    </button>
+                  ))}
+                </div>
+                <div className="note">Poderes de <b>{curBoss.name}</b>: Tiro <b>{curBoss.primary}</b> • ESPAÇO <b>{curBoss.s1.name}</b> • SHIFT <b>{curBoss.s2.name}</b> • E <b>{curBoss.s3.name}</b></div>
+              </div>
+            );
+          })()}
+          {host && <label className="check"><input type="checkbox" checked={!!room.eventId} onChange={e => setRoomMap(room.mapId, e.target.checked ? eventState().ev.id : null, room.mode, room.mutators, room.bossId, room.bossType)} /> Jogar o evento da semana ({eventState().ev.name})</label>}
           {!host && room.eventId && <div className="note" style={{ color: '#ff80c0' }}>Evento ativo: {EVENTS.find(e => e.id === room.eventId)?.name}</div>}
           <div className="room-buttons">
             {!host && <Btn color={me?.ready ? 'gray' : 'green'} onClick={() => setReady(!me?.ready)}>{me?.ready ? 'CANCELAR PRONTO' : 'ESTOU PRONTO!'}</Btn>}
@@ -748,16 +779,35 @@ function PlayMenu({ engine }) {
   const [ev, setEv] = useState(!!fromEvent);
   const [gmode, setGmode] = useState('classic');
   const [muts, setMuts] = useState([]);
+  const [bossType, setBossType] = useState('rei_maine');
   const s = eventState();
   const daily = gmode === 'daily';
+  const isCatBoss = gmode === 'catboss';
+  const curBoss = PLAYABLE_BOSS_MAP[bossType] || PLAYABLE_BOSS_MAP.rei_maine;
+  const bArt = id => (id === 'persa_gordo' ? 'persa' : id === 'siames_sombra' ? 'siames' : id);
   const go = () => {
     ui.set({ menu: null, playEvent: false });
     if (daily) { const d = dailySetup(); engine.startSolo(d.mapId, null, { mode: 'daily', seed: d.seed, mutators: d.mutators, day: d.day }); }
-    else engine.startSolo(mapId, ev ? s.ev.id : null, { mode: gmode, mutators: muts });
+    else engine.startSolo(mapId, ev && !isCatBoss ? s.ev.id : null, { mode: gmode, mutators: muts, bossType });
   };
   return (
     <Frame title="ESCOLHA O MODO E A ARENA" onClose={() => ui.set({ menu: null, playEvent: false })} wide>
       <ModePicker mode={gmode} setMode={setGmode} mutators={muts} setMutators={setMuts} />
+      {isCatBoss && (
+        <div className="room-boss-box frame-mini" style={{ marginBottom: 10 }}>
+          <div className="rbb-head">😾 <b>ESCOLHA QUAL GATO CHEFÃO VOCÊ VAI CONTROLAR</b> <span className="note">(No modo solo você enfrenta 3 Cães Heróis IA; no Portal Online você joga contra seus amigos!)</span></div>
+          <div className="boss-picker">
+            {PLAYABLE_BOSSES.map(b => (
+              <button key={b.id} type="button" className={`bp-card ${bossType === b.id ? 'sel' : ''}`} onClick={() => { sfx('click'); setBossType(b.id); }}>
+                <Portrait id={bArt(b.id)} size={44} />
+                <b>{b.name}</b>
+                <small>{b.role}</small>
+              </button>
+            ))}
+          </div>
+          <div className="note">Poderes de <b>{curBoss.name}</b>: Tiro <b>{curBoss.primary}</b> • ESPAÇO <b>{curBoss.s1.name}</b> • SHIFT <b>{curBoss.s2.name}</b> • E <b>{curBoss.s3.name}</b></div>
+        </div>
+      )}
       {daily ? <DailyPanel /> : (
       <div className="maps">
         {MAPS.map(m => {
@@ -776,11 +826,14 @@ function PlayMenu({ engine }) {
       )}
       <div className="play-row">
         <div className="loadout-sum frame-mini">
-          <Portrait id={p.dog} size={48} /><b>{DOG_MAP[p.dog].name}</b>
-          <WeaponIcon id={p.weapon} size={42} /><b>{WEAPON_MAP[p.weapon].name} {'★'.repeat(p.weapons[p.weapon] || 1)}</b>
+          {isCatBoss ? (
+            <><Portrait id={bArt(curBoss.id)} size={48} /><b>😾 {curBoss.name}</b><span className="note">({curBoss.role})</span></>
+          ) : (
+            <><Portrait id={p.dog} size={48} /><b>{DOG_MAP[p.dog].name}</b><WeaponIcon id={p.weapon} size={42} /><b>{WEAPON_MAP[p.weapon].name} {'★'.repeat(p.weapons[p.weapon] || 1)}</b></>
+          )}
         </div>
-        {!daily && <label className="check"><input type="checkbox" checked={ev} onChange={e => setEv(e.target.checked)} /> Evento da semana: {s.ev.name}</label>}
-        <Btn onClick={go}>{daily ? 'JOGAR O DESAFIO!' : `JOGAR ${MODE_MAP[gmode].name.toUpperCase()}!`}</Btn>
+        {!daily && !isCatBoss && <label className="check"><input type="checkbox" checked={ev} onChange={e => setEv(e.target.checked)} /> Evento da semana: {s.ev.name}</label>}
+        <Btn onClick={go}>{daily ? 'JOGAR O DESAFIO!' : isCatBoss ? 'CAÇAR OS CACHORROS!' : `JOGAR ${MODE_MAP[gmode].name.toUpperCase()}!`}</Btn>
       </div>
     </Frame>
   );

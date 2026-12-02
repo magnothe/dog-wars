@@ -7,7 +7,7 @@ import { WEAPON_MAP } from '../data/weapons.js';
 import { HAT_MAP, PERMS, currentEvent } from '../data/meta.js';
 import { MAP_MAP } from '../data/maps.js';
 import { cleanDance } from '../data/dances.js';
-import { MODE_MAP, cleanMode, cleanMutators } from '../data/modes.js';
+import { MODE_MAP, cleanMode, cleanMutators, cleanBossType } from '../data/modes.js';
 import { cleanText } from './social.js';
 
 const hooks = { recordRun: null };
@@ -77,8 +77,10 @@ class Room {
   }
 
   info() {
+    const effBossId = this.bossId && this.players.has(this.bossId) ? this.bossId : this.hostId;
     return {
-      t: 'room', code: this.code, hostId: this.hostId, state: this.state, mapId: this.mapId, eventId: this.eventId, mode: this.mode || 'classic', mutators: this.mutators || [], max: MAX_PLAYERS,
+      t: 'room', code: this.code, hostId: this.hostId, state: this.state, mapId: this.mapId, eventId: this.eventId, mode: this.mode || 'classic', mutators: this.mutators || [],
+      bossId: effBossId, bossType: this.bossType || 'rei_maine', max: MAX_PLAYERS,
       players: [...this.players.values()].map(p => ({
         id: p.id, name: p.name, ready: p.ready, ping: p.ping, connected: p.connected, loadout: p.loadout, hub: p.hub,
       })),
@@ -133,16 +135,30 @@ class Room {
     if (md.minPlayers && conn.length < md.minPlayers) return `${md.name} precisa de pelo menos ${md.minPlayers} jogadores.`;
     const seed = (Math.random() * 1e9) | 0;
     this.world = new World({ mapId: this.mapId, seed, eventId: this.eventId, online: true, mode, mutators: this.mutators || [] });
+    const chosenBoss = mode === 'catboss' ? (conn.find(p => p.id === this.bossId) || conn.find(p => p.id === this.hostId) || conn[0]) : null;
     for (const p of conn) {
       // Versus: o anfitrião é o Rei dos Gatos (não entra como cachorro)
       if (mode === 'versus' && p.id === this.hostId) { this.world.setKing(p.id, p.name); continue; }
+      // Seja o Chefão: o jogador escolhido entra controlando o Gato Chefão!
+      if (mode === 'catboss' && chosenBoss && p.id === chosenBoss.id) {
+        this.world.setCatBossPlayer(p.id, p.name, this.bossType || 'rei_maine', true);
+        continue;
+      }
       const wp = this.world.addPlayer(p.id, { ...p.loadout, name: p.name, clientAuth: true });
       if (wp) wp.profileKey = p.profileId;
     }
+    // Se iniciou Seja o Chefão sozinho na sala, gera a matilha IA para enfrentar
+    if (mode === 'catboss' && !this.world.players.length) this.world.spawnAiDogPack();
     this.state = 'game';
     this.tick = 0;
     this.lastTime = performance.now();
-    this.broadcast({ t: 'start', mapId: this.mapId, seed, eventId: this.eventId, mode, mutators: this.world.mutators, kingId: this.world.king ? this.world.king.id : null, players: this.world.players.map(p => ({ id: p.id, x: p.x, y: p.y })) });
+    this.broadcast({
+      t: 'start', mapId: this.mapId, seed, eventId: this.eventId, mode, mutators: this.world.mutators,
+      kingId: this.world.king ? this.world.king.id : null,
+      catBossId: this.world.catBoss ? this.world.catBoss.id : null,
+      bossType: this.world.catBoss ? this.world.catBoss.type : null,
+      players: this.world.players.map(p => ({ id: p.id, x: p.x, y: p.y })),
+    });
     this.sync();
     clearInterval(this.timer);
     this.timer = setInterval(() => this.step(), TICK * 1000);
@@ -179,11 +195,19 @@ class Room {
     clearInterval(this.timer); this.timer = null;
     if (w) {
       const team = w.players.map(p => ({ id: p.id, name: p.name, dogId: p.dogId, kills: p.kills, score: Math.round(p.score), revives: p.revives, dmg: Math.round(p.dmgDealt) }));
+      if (w.catBoss) team.unshift({ id: w.catBoss.id, name: `😾 ${w.catBoss.name}`, dogId: w.catBoss.type === 'persa_gordo' ? 'persa' : w.catBoss.type === 'siames_sombra' ? 'siames' : w.catBoss.type, kills: w.catBoss.kills || 0, score: 0, revives: 0, dmg: Math.round(w.catBoss.dmgDealt || 0), catBoss: true });
       for (const p of w.players) {
+        if (p.isBot) continue;
         const rp = this.players.get(p.id);
         const summary = w.summaryFor(p);
         if (rp) send(rp.ws, { t: 'over', summary, team });
         try { recordRun({ profile: rp?.profileId, name: p.name, wave: summary.wave, score: summary.score, map: w.mapId, dog: p.dogId, coop: true }); } catch { /* ignora */ }
+      }
+      // Seja o Chefão: resumo do Gato Chefão
+      if (w.catBoss) {
+        const rb = this.players.get(w.catBoss.id);
+        const summary = w.catBossSummary(rb?.loadout?.dogId || 'dachshund', rb?.loadout?.weaponId || 'pistol', true);
+        if (rb) send(rb.ws, { t: 'over', summary, team });
       }
       // Versus: resumo do Rei dos Gatos
       if (w.king) {
@@ -227,12 +251,14 @@ export function handleMessage(client, msg) {
                 wp.id = client.id; wp.connected = true; wp.leftAt = 0; wp.invulnT = Math.max(wp.invulnT || 0, 3); wp.tp = (wp.tp || 0) + 1;
               }
               if (r.world.king && r.world.king.id === oldId) r.world.king.id = client.id;
+              if (r.world.catBoss && r.world.catBoss.id === oldId) r.world.catBoss.id = client.id;
               r.world.emit({ type: 'msg', text: `${p.name} voltou para a partida!`, color: '#60ff90' });
             }
             if (r.hostId === null) r.hostId = p.id;
+            if (r.bossId === oldId) r.bossId = p.id;
             send(client.ws, { t: 'welcome', id: client.id, reconnected: true });
             r.sync();
-            if (r.state === 'game' && r.world) send(client.ws, { t: 'start', mapId: r.world.mapId, seed: r.world.seed, eventId: r.eventId, mode: r.world.mode, mutators: r.world.mutators, kingId: r.world.king ? r.world.king.id : null, rejoin: true, players: r.world.players.map(q => ({ id: q.id, x: q.x, y: q.y })) });
+            if (r.state === 'game' && r.world) send(client.ws, { t: 'start', mapId: r.world.mapId, seed: r.world.seed, eventId: r.eventId, mode: r.world.mode, mutators: r.world.mutators, kingId: r.world.king ? r.world.king.id : null, catBossId: r.world.catBoss ? r.world.catBoss.id : null, bossType: r.world.catBoss ? r.world.catBoss.type : null, rejoin: true, players: r.world.players.map(q => ({ id: q.id, x: q.x, y: q.y })) });
             return;
           }
         }
@@ -279,8 +305,20 @@ export function handleMessage(client, msg) {
         if (MAP_MAP[msg.mapId]) room.mapId = msg.mapId;
         if (msg.mode !== undefined) { const m = cleanMode(msg.mode); room.mode = MODE_MAP[m].online ? m : 'classic'; }
         if (msg.mutators !== undefined) room.mutators = cleanMutators(msg.mutators);
+        if (msg.bossId !== undefined && room.players.has(msg.bossId)) room.bossId = msg.bossId;
+        if (msg.bossType !== undefined) room.bossType = cleanBossType(msg.bossType);
         room.eventId = msg.eventId && msg.eventId === currentEvent().id ? msg.eventId : null;
         room.sync();
+      }
+      break;
+    }
+    case 'boss_pick': {
+      if (room && room.state === 'lobby') {
+        const effBoss = room.bossId && room.players.has(room.bossId) ? room.bossId : room.hostId;
+        if (client.id === effBoss || client.id === room.hostId) {
+          room.bossType = cleanBossType(msg.bossType);
+          room.sync();
+        }
       }
       break;
     }

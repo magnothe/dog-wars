@@ -14,7 +14,7 @@ import { WEAPON_MAP, weaponStats } from '../../../shared/data/weapons.js';
 import { BOSS_MAP } from '../../../shared/data/cats.js';
 import { GAMBLE_SLICES } from '../../../shared/data/gamble.js';
 import { cleanDance } from '../../../shared/data/dances.js';
-import { MODE_MAP, MUTATOR_MAP } from '../../../shared/data/modes.js';
+import { MODE_MAP, MUTATOR_MAP, PLAYABLE_BOSS_MAP } from '../../../shared/data/modes.js';
 import { EVENTS } from '../../../shared/data/meta.js';
 import { readEnemies, decorateEnemies, readProjectiles, readPickups, readZones, readAllies, PHASES } from '../../../shared/sim/snapshot.js';
 import { ui, toast, banner } from '../state/store.js';
@@ -211,6 +211,7 @@ export class Engine {
   }
 
   spinGamble() { if (this.scene && this.scene.spinGamble) this.scene.spinGamble(); }
+  pickBossType(t) { if (this.scene && this.scene.pickBossType) this.scene.pickBossType(t); }
 
   dance(id) {
     ui.set({ dancePick: false });
@@ -256,7 +257,16 @@ export class Engine {
       case 'down': toast(e.pid === meId ? 'Você caiu! Peça ajuda ao seu amigo!' : `${e.name} caiu! Fique perto para reviver!`, '#ff6060'); break;
       case 'revived': toast(`${e.name} voltou para a briga!`, '#60ff90'); break;
       case 'storm': toast(e.on ? 'TEMPESTADE DE AREIA!' : 'A tempestade passou.', '#e8c070'); break;
-      case 'msg': if (!e.pid) toast(e.text, e.color || '#ffd040'); break;
+      case 'msg':
+        if (!e.pid) {
+          if (e.big) {
+            const bang = String(e.text || '').indexOf('!');
+            const title = bang > 0 && bang < e.text.length - 2 ? e.text.slice(0, bang + 1) : e.text;
+            const sub = bang > 0 && bang < e.text.length - 2 ? e.text.slice(bang + 1).trim() : '';
+            banner(title, sub, e.color || '#ffd040', 3000);
+          } else toast(e.text, e.color || '#ffd040');
+        }
+        break;
       default: break;
     }
   }
@@ -786,7 +796,19 @@ class LocalGame {
     this.engine = engine;
     this.opts = opts;
     this.world = new World({ mapId, seed: opts.seed ?? ((Math.random() * 1e9) | 0), eventId, mode: opts.mode, mutators: opts.mutators });
-    this.me = this.world.addPlayer('me', loadout());
+    this.isCatBoss = this.world.mode === 'catboss';
+    const lo = loadout();
+    if (this.isCatBoss) {
+      this.world.setCatBossPlayer('me', lo.name, opts.bossType || 'rei_maine', false);
+      this.world.spawnAiDogPack();
+      this.me = newPlayer('me', lo);
+      this.me.mods = freshMods();
+      computeStats(this.me);
+      this.me.isCam = true;
+      this.me.x = this.world.map.playerSpawn.x; this.me.y = this.world.map.playerSpawn.y;
+    } else {
+      this.me = this.world.addPlayer('me', lo);
+    }
     this.mapView = new MapView(this.world.map, this.world.mapDef.layout);
     this.acc = 0;
     this.ended = false;
@@ -799,6 +821,7 @@ class LocalGame {
   voteVictory(choice) { this.world.action('me', 'victory', choice); }
   spinGamble() { this.world.action('me', 'gamble'); }
   dance(id) { this.world.action('me', 'dance', id); }
+  pickBossType(t) { this.world.action('me', 'boss_type', t); }
 
   frame(dt) {
     const { engine, world, me } = this;
@@ -807,7 +830,8 @@ class LocalGame {
     const paused = st.paused || !!st.cards && false;
     const blocked = st.paused || !!st.cards || !!st.over || !!st.victory;
     const mv = blocked ? { mx: 0, my: 0 } : inp.move();
-    const { aim, look, firing } = fireControl(engine, me, world.enemies, world.map, blocked);
+    const aimTargets = this.isCatBoss ? world.players : world.enemies;
+    const { aim, look, firing } = fireControl(engine, me, aimTargets, world.map, blocked);
     if (!st.paused) {
       world.setInput('me', { mx: mv.mx, my: mv.my, aim, firing });
       if (!blocked) {
@@ -818,31 +842,45 @@ class LocalGame {
       this.acc += dt;
       let n = 0;
       while (this.acc >= STEP && n++ < 6) { world.update(STEP); this.acc -= STEP; }
+      if (this.isCatBoss && world.catBoss) {
+        const be = world.enemies.find(e => e.id === world.catBoss.eid && !e.dead);
+        if (be) { me.x = be.x; me.y = be.y; me.hp = be.hp; me.maxHp = be.maxHp; }
+        else { me.x = world.catBoss.lastX || me.x; me.y = world.catBoss.lastY || me.y; }
+      }
       for (const e of world.drainEvents()) { engine.renderer.onEvent(e, world, 'me'); engine.gameEvent(e, 'me'); }
     }
     if (world.over && !this.ended) {
       this.ended = true;
-      const sum = world.summaryFor(me);
+      const sum = this.isCatBoss ? world.catBossSummary(me.dogId, me.weaponId, false) : world.summaryFor(me);
       if (this.opts.mode === 'daily') sum.daily = this.opts.day;
       const res = applyRun(sum);
       setTimeout(() => ui.set({ over: { summary: sum, result: res, team: null } }), 1200);
     }
+    const cb = world.catBoss;
+    const cbe = cb ? world.enemies.find(e => e.id === cb.eid && !e.dead) : null;
+    const cbInfo = cb ? {
+      id: cb.id, n: cb.name, t: cb.type, nt: cb.nextType || cb.type, eid: cb.eid,
+      hp: cbe ? Math.round(cbe.hp) : 0, mhp: cbe ? cbe.maxHp : cb.maxHp || 1, ph: cbe ? cbe.phase || 1 : 1, arm: cbe && cbe.armor ? 1 : 0,
+      c1: cb.cd1, m1: cb.max1, c2: cb.cd2, m2: cb.max2, c3: cb.cd3, m3: cb.max3, kl: cb.kills || 0, dmg: Math.round(cb.dmgDealt || 0),
+    } : null;
     const view = {
       players: world.players, enemies: world.enemies, projectiles: world.projectiles, pickups: world.pickups, zones: world.zones, allies: world.allies,
       wave: world.wave, phase: world.phase, countdown: world.countdown, remaining: world.spawnQueue.reduce((a, q) => a + q.group, 0) + world.enemies.length,
       totalKilled: world.totalKilled, score: world.score, time: world.time, storm: world.storm,
       house: world.house ? { ...world.house, hit: world.house.hitT > 0 } : null,
-      modeInfo: { mode: world.mode, tl: world.timeLimit ? Math.max(0, world.timeLimit - world.time) : null, mutators: world.mutators, king: null },
+      modeInfo: { mode: world.mode, tl: world.timeLimit ? Math.max(0, world.timeLimit - world.time) : null, mutators: world.mutators, king: null, catBoss: cbInfo },
       bossInfo: world.boss && !world.boss.dead ? { type: world.boss.type, hp: world.boss.hp, maxHp: world.boss.maxHp, phase: world.boss.phase, armor: world.boss.armor } : null,
     };
     engine.renderer.mouse = { ...inp.mouse };
     engine.renderer.follow(me, world.map, dt, false, look);
     const amb = Math.max(world.mapDef.ambient, (this.event && this.event.mods.ambient) || 0, world.ev.ambient || 0);
-    engine.renderer.draw(view, this.mapView, { dt: st.paused ? 0 : dt, time: engine.time, me, meId: 'me', showNames: false, crosshair: !blocked, ambient: amb, storm: world.storm, lowHp: me.hp / me.maxHp < 0.3 && !me.dead });
+    engine.renderer.draw(view, this.mapView, { dt: st.paused ? 0 : dt, time: engine.time, me, meId: 'me', showNames: this.isCatBoss, crosshair: !blocked, ambient: amb, storm: world.storm, lowHp: me.maxHp && me.hp / me.maxHp < 0.3 && !me.dead, allyMarkers: this.isCatBoss });
     engine.hudT -= dt;
     if (engine.hudT <= 0) {
       engine.hudT = 0.08;
-      ui.set({ hud: buildHud(view, me, { crate: nearestCrate(world.pickups, me), online: false, mapName: world.mapDef.name, eventName: this.event?.name, modeInfo: view.modeInfo }) });
+      const hud = buildHud(view, me, { crate: this.isCatBoss ? null : nearestCrate(world.pickups, me), online: false, mapName: world.mapDef.name, eventName: this.event?.name, modeInfo: view.modeInfo });
+      hud.isCatBoss = this.isCatBoss;
+      ui.set({ hud });
     }
     void paused;
   }
@@ -874,8 +912,16 @@ class OnlineGame {
     this.mode = msg.mode || 'classic';
     // Versus: o Rei dos Gatos não tem cachorro; "me" vira só a câmera que ele move pelo mapa
     this.isKing = !!msg.kingId && msg.kingId === this.myId;
+    this.isCatBoss = !!msg.catBossId && msg.catBossId === this.myId;
     if (this.isKing) { this.me.speed = 190; this.me.isCam = true; ui.set({ kingSel: null }); }
-    this.view = { players: this.isKing ? [] : [this.me], enemies: [], projectiles: [], pickups: [], zones: [], allies: [] };
+    if (this.isCatBoss) {
+      const kit = PLAYABLE_BOSS_MAP[msg.bossType] || PLAYABLE_BOSS_MAP.rei_maine;
+      this.me.speed = kit.speed / 1.1;
+      this.me.r = BOSS_MAP[kit.id]?.r || 18;
+      this.me.isCam = true;
+    }
+    this.lastBossTp = null;
+    this.view = { players: (this.isKing || this.isCatBoss) ? [] : [this.me], enemies: [], projectiles: [], pickups: [], zones: [], allies: [] };
     engine.renderer.follow(this.me, this.map, 0, true);
     engine.renderer.corpses = []; engine.renderer.fx = []; engine.renderer.particles = [];
   }
@@ -904,6 +950,7 @@ class OnlineGame {
   voteVictory(choice) { send({ t: 'act', a: 'victory', i: choice }); }
   spinGamble() { send({ t: 'act', a: 'gamble' }); }
   dance(id) { if (this.me.down || this.me.dead) return; this.me.dance = id; send({ t: 'act', a: 'dance', i: id }); }
+  pickBossType(t) { send({ t: 'act', a: 'boss_type', i: t }); }
 
   frame(dt) {
     const { engine, me, map } = this;
@@ -912,7 +959,8 @@ class OnlineGame {
     const L = this.latest;
     const blocked = !!st.paused || !!st.cards || !!st.over || !!st.victory;
     const mv = blocked ? { mx: 0, my: 0 } : inp.move();
-    const { aim, look, firing } = this.isKing ? { aim: 0, look: null, firing: false } : fireControl(engine, me, this.view.enemies, map, blocked);
+    const aimTargets = this.isCatBoss ? this.view.players : this.view.enemies;
+    const { aim, look, firing } = this.isKing ? { aim: 0, look: null, firing: false } : fireControl(engine, me, aimTargets, map, blocked);
     me.aim = aim;
     me.firing = firing;
     // Rei dos Gatos: clique no mapa solta o gato escolhido no painel
@@ -921,8 +969,18 @@ class OnlineGame {
       if (sel) { const wp = engine.renderer.screenToWorld(inp.mouse.x, inp.mouse.y); send({ t: 'act', a: 'summon', i: { t: sel.t, boss: !!sel.boss, x: Math.round(wp.x), y: Math.round(wp.y) } }); sfx('click'); if (sel.boss) ui.set({ kingSel: null }); }
     }
     if (me.dance && (Math.hypot(mv.mx, mv.my) > 0.1 || firing || me.down || me.dead)) me.dance = null;
-    // estado autoritativo do servidor para o meu cachorro
-    if (L) {
+    // estado autoritativo do servidor para o meu cachorro ou Gato Chefão
+    const serverCb = L && L.s.md && L.s.md.cb;
+    if (L && this.isCatBoss && serverCb) {
+      me.speed = (serverCb.sp || 68) / 1.1;
+      me.r = serverCb.r || 18;
+      me.hp = serverCb.hp;
+      me.maxHp = serverCb.mhp;
+      if (serverCb.atk || this.lastBossTp === null || serverCb.tp !== this.lastBossTp) {
+        me.x = serverCb.x; me.y = serverCb.y;
+        this.lastBossTp = serverCb.tp;
+      }
+    } else if (L) {
       const P = L.s.P.find(p => p.id === this.myId);
       if (P) {
         for (const k of ['hp', 'maxHp', 'down', 'dead', 'level', 'xp', 'xpNext', 'bones', 'kills', 'score', 'pend', 'abilityCd', 'abilityMax', 'shieldT', 'jumpT',
@@ -941,11 +999,19 @@ class OnlineGame {
     tickPlayerTimers(me, dt);
     me.dodgeT = Math.max(0, dodgeT - dt); me.dashT = Math.max(0, dashT - dt);
     if (!blocked && !this.isKing) {
-      if (inp.pressed('ShiftLeft') || inp.pressed('ShiftRight') || inp.pressed('Mouse2')) { if (tryDodge(me, mv)) send({ t: 'act', a: 'dodge' }); }
-      if (inp.pressed('Space')) send({ t: 'act', a: 'ability' });
-      if (inp.pressed('KeyE')) send({ t: 'act', a: 'interact' });
+      if (this.isCatBoss) {
+        if (inp.pressed('Space')) send({ t: 'act', a: 'ability' });
+        if (inp.pressed('ShiftLeft') || inp.pressed('ShiftRight') || inp.pressed('Mouse2')) send({ t: 'act', a: 'dodge' });
+        if (inp.pressed('KeyE')) send({ t: 'act', a: 'interact' });
+      } else {
+        if (inp.pressed('ShiftLeft') || inp.pressed('ShiftRight') || inp.pressed('Mouse2')) { if (tryDodge(me, mv)) send({ t: 'act', a: 'dodge' }); }
+        if (inp.pressed('Space')) send({ t: 'act', a: 'ability' });
+        if (inp.pressed('KeyE')) send({ t: 'act', a: 'interact' });
+      }
     }
-    movePlayer(me, mv, dt, map, { storm: L && L.s.storm });
+    if (!this.isCatBoss || !(serverCb && serverCb.atk)) {
+      movePlayer(me, mv, dt, map, { storm: !this.isCatBoss && L && L.s.storm });
+    }
     this.sendT -= dt;
     if (this.sendT <= 0 && !this.isKing) {
       this.sendT = 1 / 30;
@@ -963,6 +1029,14 @@ class OnlineGame {
       const bMap = new Map(b.E.map(e => [e.id, e]));
       view.enemies = a.E.map(e => { const e2 = bMap.get(e.id); if (!e2) return e; return { ...e2, x: e.x + (e2.x - e.x) * k, y: e.y + (e2.y - e.y) * k }; });
       for (const e of b.E) if (!a.E.find(q => q.id === e.id)) view.enemies.push(e);
+      if (this.isCatBoss && serverCb && !serverCb.atk) {
+        const myBoss = view.enemies.find(e => e.id === serverCb.eid);
+        if (myBoss) {
+          myBoss.x = me.x; myBoss.y = me.y;
+          if (firing) myBoss.facing = Math.cos(aim) < 0 ? -1 : 1;
+          else if (Math.abs(me.vx) > 6) myBoss.facing = me.vx < 0 ? -1 : 1;
+        }
+      }
       const bA = new Map(b.A.map(x => [x.id, x]));
       view.allies = a.A.map(x => { const y = bA.get(x.id); return y ? { ...y, x: x.x + (y.x - x.x) * k, y: x.y + (y.y - x.y) * k } : x; });
       // projéteis: extrapolados a partir do snapshot mais recente
@@ -977,7 +1051,7 @@ class OnlineGame {
         const pb = b.s.P.find(q => q.id === P.id) || P;
         return { ...P, x: p0.x + (pb.x - p0.x) * k, y: p0.y + (pb.y - p0.y) * k };
       });
-      if (!view.players.includes(me) && !this.isKing) view.players.push(me);
+      if (!view.players.includes(me) && !this.isKing && !this.isCatBoss) view.players.push(me);
       const bi = L.s.boss;
       view.bossInfo = bi;
       if (bi) for (const e of view.enemies) if (e.type === bi.type) { e.phase = bi.phase; e.armor = bi.armor; }
@@ -986,7 +1060,7 @@ class OnlineGame {
       view.score = L.s.sc; view.time = L.s.t; view.storm = L.s.storm;
       const md = L.s.md || {};
       view.house = md.h ? { x: md.h[0], y: md.h[1], hp: md.h[2], maxHp: md.h[3], hit: !!md.h[4] } : null;
-      view.modeInfo = { mode: md.m || 'classic', tl: md.tl ?? null, mutators: md.mu || [], king: md.k || null };
+      view.modeInfo = { mode: md.m || 'classic', tl: md.tl ?? null, mutators: md.mu || [], king: md.k || null, catBoss: md.cb || null };
     }
     engine.renderer.mouse = { ...inp.mouse };
     engine.renderer.follow(me, map, dt, false, look);
@@ -996,8 +1070,9 @@ class OnlineGame {
     if (engine.hudT <= 0 && L) {
       engine.hudT = 0.08;
       const roomPlayers = netState.get().room?.players || [];
-      const hud = buildHud(view, me, { crate: nearestCrate(view.pickups, me), ping: netState.get().ping, online: true, mapName: this.mapDef.name, eventName: this.event?.name, modeInfo: view.modeInfo });
+      const hud = buildHud(view, me, { crate: this.isCatBoss ? null : nearestCrate(view.pickups, me), ping: netState.get().ping, online: true, mapName: this.mapDef.name, eventName: this.event?.name, modeInfo: view.modeInfo });
       hud.isKing = this.isKing;
+      hud.isCatBoss = this.isCatBoss;
       for (const hp of hud.players) { const rp = roomPlayers.find(r => r.id === hp.id); hp.ping = rp ? rp.ping : 0; if (rp) hp.connected = rp.connected; }
       ui.set({ hud });
     }

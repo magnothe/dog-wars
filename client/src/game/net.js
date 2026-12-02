@@ -291,6 +291,7 @@ export function leaveRoom() {
   if (mode === 'p2p') setTimeout(closeP2P, 150);
 }
 export function setReady(r) { send({ t: 'ready', ready: r }); }
-export function setRoomMap(mapId, eventId, mode, mutators) { send({ t: 'map', mapId, eventId, mode, mutators }); }
+export function setRoomMap(mapId, eventId, mode, mutators, bossId, bossType) { send({ t: 'map', mapId, eventId, mode, mutators, bossId, bossType }); }
+export function setRoomBossType(bossType) { send({ t: 'boss_pick', bossType }); }
 export function startRoom() { send({ t: 'start' }); }
 export function pushLoadout() { if (netState.get().room) send({ t: 'loadout', loadout: loadout(), name: profile.get().name }); }

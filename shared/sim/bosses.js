@@ -288,3 +288,133 @@ function runAttack(w, b, dt, t, rage) {
     default: endAttack(b, 1);
   }
 }
+
+// ---------------------------------------------------------------- Gato Chefão controlado por um jogador (modo "Seja o Chefão")
+export function triggerPlayerBossSkill(w, b, cb, slot, kit) {
+  if (!b || b.dead || b.atk) return false;
+  const cdKey = slot === 1 ? 'cd1' : slot === 2 ? 'cd2' : 'cd3';
+  const sk = slot === 1 ? kit.s1 : slot === 2 ? kit.s2 : kit.s3;
+  if (!sk || cb[cdKey] > 0) return false;
+  cb[cdKey] = sk.cd;
+  const aim = cb.inp.aim || 0;
+  const tx = b.x + Math.cos(aim) * 145, ty = b.y + Math.sin(aim) * 145;
+  if (sk.atk === 'player_tp') {
+    w.emit({ type: 'puff', x: b.x, y: b.y, c: '#40f0ff', big: true });
+    let dx = cb.inp.mx || 0, dy = cb.inp.my || 0;
+    if (Math.hypot(dx, dy) < 0.15) { dx = Math.cos(aim); dy = Math.sin(aim); }
+    const l = Math.hypot(dx, dy) || 1;
+    b.x = Math.max(24, Math.min(w.map.w - 24, b.x + (dx / l) * 150));
+    b.y = Math.max(24, Math.min(w.map.h - 24, b.y + (dy / l) * 150));
+    collideCircle(w.map, b, b.r);
+    cb.tp = (cb.tp || 0) + 1;
+    w.emit({ type: 'puff', x: b.x, y: b.y, c: '#40f0ff', big: true });
+    ring(w, b, 14, 125, 'orb', 0, 0.65);
+    w.emit({ type: 'sfx', s: 'orb', x: b.x, y: b.y });
+    return true;
+  }
+  b.atk = { name: sk.atk, t: 0, step: 0, tx, ty, a: aim };
+  b.facing = Math.cos(aim) < 0 ? -1 : 1;
+  b.state = 'cast';
+  if (sk.atk === 'charge' || sk.atk === 'dash_line') {
+    b.atk.dur = sk.atk === 'charge' ? 0.55 : 0.35;
+    w.addZone({ kind: 'warn_line', x: b.x, y: b.y, a: aim, len: sk.atk === 'charge' ? 280 : 230, wdt: b.r * 2, t: b.atk.dur, cosmetic: true });
+  }
+  if (sk.atk === 'pounce3') b.atk.count = 0;
+  w.emit({ type: 'boss_atk', name: sk.atk });
+  return true;
+}
+
+export function updatePlayerBoss(w, b, cb, kit, dt) {
+  b.t += dt;
+  b.flashT = Math.max(0, b.flashT - dt);
+  b.atkCd = Math.max(0, b.atkCd - dt);
+  cb.fireCd = Math.max(0, cb.fireCd - dt);
+  cb.cd1 = Math.max(0, cb.cd1 - dt);
+  cb.cd2 = Math.max(0, cb.cd2 - dt);
+  cb.cd3 = Math.max(0, cb.cd3 - dt);
+  b.castAnimT = Math.max(0, (b.castAnimT || 0) - dt);
+  if (b.burnT > 0) { b.burnT -= dt; w.damageEnemy(b, b.burnDps * dt, b.burnBy, { noCrit: true, silent: true, dot: true }); if (b.dead) return; }
+  b.markT = Math.max(0, b.markT - dt);
+  if (b.frozenT > 0) b.frozenT = Math.max(0, b.frozenT - dt);
+  if (b.stunT > 0) b.stunT = Math.max(0, b.stunT - dt);
+
+  const frac = b.hp / b.maxHp;
+  if (b.def.phases) {
+    const ph = frac > 0.66 ? 1 : frac > 0.33 ? 2 : 3;
+    if (ph !== b.phase) {
+      b.phase = ph;
+      w.emit({ type: 'phase', n: ph, name: b.def.name });
+      w.emit({ type: 'shake', v: 6 });
+      w.explodeAt(b.x, b.y, 75, 0, null, { knock: 220, color: '#ff60c0', enemyOnly: false, pushPlayers: true });
+    }
+  }
+  if (b.def.armored && b.armor && frac < 0.5) {
+    b.armor = false;
+    w.emit({ type: 'msg', text: 'A BLINDAGEM DO TANQUE QUEBROU!', color: '#ffb040', big: true });
+    w.explodeAt(b.x, b.y, 65, 0, null, { color: '#a0a0a0', dust: true });
+    b.speed *= 1.3;
+  }
+
+  const aim = cb.inp.aim || 0;
+  const aimTarget = w.nearestPlayer(b.x + Math.cos(aim) * 110, b.y + Math.sin(aim) * 110) || { x: b.x + Math.cos(aim) * 140, y: b.y + Math.sin(aim) * 140, vx: 0, vy: 0 };
+
+  if (b.atk) {
+    const wasAtk = b.atk;
+    runAttack(w, b, dt, { x: b.x + Math.cos(aim) * 140, y: b.y + Math.sin(aim) * 140, vx: aimTarget.vx || 0, vy: aimTarget.vy || 0 }, 0.7);
+    collideCircle(w.map, b, b.r);
+    bossContact(w, b);
+    if (wasAtk && !b.atk) cb.tp = (cb.tp || 0) + 1;
+    return;
+  }
+
+  const slow = b.frozenT > 0 ? 0.65 : 1;
+  if (cb.clientAuth && Number.isFinite(cb.inp.x) && Number.isFinite(cb.inp.y)) {
+    b.x = Math.max(b.r, Math.min(w.map.w - b.r, cb.inp.x));
+    b.y = Math.max(b.r, Math.min(w.map.h - b.r, cb.inp.y));
+    b.vx = cb.inp.vx || 0; b.vy = cb.inp.vy || 0;
+  } else {
+    const sp = b.speed * slow;
+    const k = 1 - Math.exp(-dt * 18);
+    b.vx += ((cb.inp.mx || 0) * sp - b.vx) * k;
+    b.vy += ((cb.inp.my || 0) * sp - b.vy) * k;
+    b.x += b.vx * dt; b.y += b.vy * dt;
+  }
+  collideCircle(w.map, b, b.r);
+  if (cb.inp.firing) b.facing = Math.cos(aim) < 0 ? -1 : 1;
+  else if (Math.abs(b.vx) > 6) b.facing = b.vx < 0 ? -1 : 1;
+  b.state = b.castAnimT > 0 ? 'cast' : 'move';
+  bossContact(w, b);
+
+  // Disparo primário contínuo mirando nos cachorros
+  if (cb.inp.firing && cb.fireCd <= 0) {
+    cb.fireCd = kit.fireCd * (b.phase >= 2 ? 0.85 : 1);
+    b.castAnimT = 0.22;
+    b.state = 'cast';
+    switch (b.type) {
+      case 'tanque_felino':
+        w.enemyShot(b, 'shell', aim + (w.rng() - 0.5) * 0.22, 235, b.dmg * 0.42);
+        break;
+      case 'rainha':
+        for (let i = -2; i <= 2; i++) w.enemyShot(b, 'star', aim + i * 0.14, 185, b.dmg * 0.55);
+        w.emit({ type: 'sfx', s: 'orb', x: b.x, y: b.y });
+        break;
+      case 'gato_imperial':
+        for (let i = -2; i <= 2; i++) w.enemyShot(b, 'orb', aim + i * 0.13, 175, b.dmg * 0.52);
+        w.emit({ type: 'sfx', s: 'orb', x: b.x, y: b.y });
+        break;
+      case 'siames_sombra':
+        for (let i = -1; i <= 1; i++) w.enemyShot(b, 'needle', aim + i * 0.11, 225, b.dmg * 0.5);
+        break;
+      case 'persa_gordo':
+        for (let i = -2; i <= 2; i++) w.enemyShot(b, 'hairball', aim + i * 0.16, 165, b.dmg * 0.55);
+        break;
+      case 'gato_de_beco':
+        for (let i = -1; i <= 1; i++) w.enemyShot(b, 'needle', aim + i * 0.18, 195, b.dmg * 0.62);
+        break;
+      default: // rei_maine
+        for (let i = -1; i <= 1; i++) w.enemyShot(b, 'orb', aim + i * 0.16, 180, b.dmg * 0.65);
+        w.emit({ type: 'sfx', s: 'orb', x: b.x, y: b.y });
+        break;
+    }
+  }
+}

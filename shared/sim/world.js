@@ -7,7 +7,7 @@ import { WEAPON_MAP, WEAPONS } from '../data/weapons.js';
 import { enemyDef, BOSSES } from '../data/cats.js';
 import { GAMBLE_SLICES, GAMBLE_MIN_WAVE, gambleCost } from '../data/gamble.js';
 import { cleanDance } from '../data/dances.js';
-import { MODE_MAP, cleanMode, cleanMutators, applyMutators, BOSS_RUSH, kingCost, kingUnlocked, KING_BOSSES } from '../data/modes.js';
+import { MODE_MAP, cleanMode, cleanMutators, applyMutators, BOSS_RUSH, kingCost, kingUnlocked, KING_BOSSES, PLAYABLE_BOSS_MAP, cleanBossType } from '../data/modes.js';
 import { CATS } from '../data/cats.js';
 import { synergiesFor, ELITE_NAMES, ELITE_AFFIXES } from '../data/synergies.js';
 import { CARDS, CARD_MAP, freshMods } from '../data/upgrades.js';
@@ -16,7 +16,7 @@ import { EVENTS } from '../data/meta.js';
 import { newPlayer, computeStats, tickPlayerTimers, movePlayer, tryDodge } from './player.js';
 import { ABILITIES, tickAbilities } from './abilities.js';
 import { updateEnemy } from './enemies.js';
-import { updateBoss } from './bosses.js';
+import { updateBoss, updatePlayerBoss, triggerPlayerBossSkill } from './bosses.js';
 import { buildWave, scaling, xpForLevel, VICTORY_WAVE } from './waves.js';
 
 const TAU = Math.PI * 2;
@@ -41,6 +41,7 @@ export class World {
     this.house = null;        // Defesa da Casinha
     this.midEventT = 30;      // eventos no meio da onda (gato dourado, chuva de petiscos, sorveteiro)
     this.king = null;         // Versus: { id, name, energy, max, boss }
+    this.catBoss = null;      // Seja o Chefão: { id, name, type, nextType, eid, ... }
     this.online = online;
     this.players = [];
     this.enemies = [];
@@ -152,6 +153,18 @@ export class World {
   alivePlayers() { return this.players.filter(p => !p.down && !p.dead && p.connected !== false); }
 
   setInput(id, input) {
+    if (this.catBoss && id === this.catBoss.id) {
+      const ci = this.catBoss.inp;
+      ci.mx = clampNum(input.mx, -1, 1); ci.my = clampNum(input.my, -1, 1);
+      const l = Math.hypot(ci.mx, ci.my); if (l > 1) { ci.mx /= l; ci.my /= l; }
+      if (Number.isFinite(input.aim)) ci.aim = input.aim;
+      ci.firing = !!input.firing;
+      if (this.catBoss.clientAuth && Number.isFinite(input.x) && Number.isFinite(input.y)) {
+        ci.x = clampNum(input.x, 0, this.map.w); ci.y = clampNum(input.y, 0, this.map.h);
+        ci.vx = clampNum(input.vx || 0, -600, 600); ci.vy = clampNum(input.vy || 0, -600, 600);
+      }
+      return;
+    }
     const cur = this.inputs.get(id);
     if (!cur) return;
     const p = this.getPlayer(id);
@@ -165,6 +178,76 @@ export class World {
       p.vx = clampNum(input.vx || 0, -500, 500); p.vy = clampNum(input.vy || 0, -500, 500);
       p.moving = !!input.moving;
     }
+  }
+
+  // ------------------------------------------------------------ Seja o Chefão (jogador controla um Gato Boss)
+  setCatBossPlayer(id, name, bossType = 'rei_maine', clientAuth = false) {
+    const t = cleanBossType(bossType);
+    const kit = PLAYABLE_BOSS_MAP[t];
+    this.catBoss = {
+      id, name: String(name || 'Chefão').slice(0, 14), type: t, nextType: t,
+      eid: 0, fireCd: 0, cd1: 0, max1: kit.s1.cd, cd2: 0, max2: kit.s2.cd, cd3: 0, max3: kit.s3.cd,
+      tp: 0, lastX: this.map.playerSpawn.x, lastY: this.map.playerSpawn.y, maxHp: 3000,
+      dmgDealt: 0, kills: 0, clientAuth: !!clientAuth, inp: { mx: 0, my: 0, aim: 0, firing: false },
+    };
+  }
+
+  spawnAiDogPack() {
+    const squad = [
+      { id: 'bot1', name: 'Bolinha', dogId: 'golden', weaponId: 'tennis_launcher', weaponLevel: 2, hat: 'bandana' },
+      { id: 'bot2', name: 'Thor', dogId: 'husky', weaponId: 'shotgun', weaponLevel: 2, hat: 'glasses' },
+      { id: 'bot3', name: 'Luna', dogId: 'border_collie', weaponId: 'assault_rifle', weaponLevel: 2, hat: 'crown' },
+    ];
+    for (const b of squad) {
+      const p = this.addPlayer(b.id, b);
+      p.isBot = true;
+      p.botOrbit = this.rng() < 0.5 ? 1 : -1;
+      p.botT = this.rng() * 6;
+    }
+  }
+
+  updateBotDog(p, dt) {
+    const inp = this.inputs.get(p.id);
+    if (!inp) return;
+    p.botT = (p.botT || 0) + dt;
+    // Prioridade 1: reviver aliado caído
+    const downed = this.players.find(q => q !== p && q.down && !q.dead);
+    const boss = this.enemies.find(e => e.playerCtrl && !e.dead) || this.enemies.find(e => e.boss && !e.dead);
+    let target = boss;
+    if (!target) {
+      let bd = Infinity;
+      for (const e of this.enemies) { if (e.dead || e.invis) continue; const d = (e.x - p.x) ** 2 + (e.y - p.y) ** 2; if (d < bd) { bd = d; target = e; } }
+    }
+    let mx = 0, my = 0;
+    if (downed) {
+      const dx = downed.x - p.x, dy = downed.y - p.y, d = Math.hypot(dx, dy) || 1;
+      if (d > 16) { mx = dx / d; my = dy / d; }
+    } else if (target) {
+      const dx = target.x - p.x, dy = target.y - p.y, d = Math.hypot(dx, dy) || 1;
+      const want = target.boss ? 128 : 90;
+      const radial = d > want + 24 ? 0.85 : d < want - 22 ? -0.95 : 0;
+      const strafe = 0.72 * (p.botOrbit || 1) * (Math.sin(p.botT * 0.9) > -0.6 ? 1 : -1);
+      mx = (dx / d) * radial + (-dy / d) * strafe;
+      my = (dy / d) * radial + (dx / d) * strafe;
+    }
+    // Desvia de zonas perigosas (warn_circle / laser)
+    for (const z of this.zones) {
+      if (z.kind === 'warn_circle') {
+        const dx = p.x - z.x, dy = p.y - z.y, d = Math.hypot(dx, dy) || 1;
+        if (d < z.r + 16) { mx += (dx / d) * 2.2; my += (dy / d) * 2.2; if (p.dodgeCd <= 0 && z.t < 0.35) this.action(p.id, 'dodge'); }
+      }
+    }
+    // Evita encostar nas bordas da arena
+    if (p.x < 45) mx += 1.2; else if (p.x > this.map.w - 45) mx -= 1.2;
+    if (p.y < 45) my += 1.2; else if (p.y > this.map.h - 45) my -= 1.2;
+    const ml = Math.hypot(mx, my);
+    inp.mx = ml > 0.05 ? mx / Math.max(1, ml) : 0;
+    inp.my = ml > 0.05 ? my / Math.max(1, ml) : 0;
+    if (target) {
+      inp.aim = Math.atan2(target.y - p.y, target.x - p.x) + Math.sin(p.botT * 3.1) * 0.08;
+      inp.firing = Math.hypot(target.x - p.x, target.y - p.y) < 230;
+      if (p.abilityCd <= 0 && Math.hypot(target.x - p.x, target.y - p.y) < 150) this.useAbility(p);
+    } else inp.firing = false;
   }
 
   // ------------------------------------------------------------ Versus: Rei dos Gatos
@@ -200,6 +283,22 @@ export class World {
   }
 
   action(id, a, arg) {
+    if (this.catBoss && id === this.catBoss.id) {
+      if (a === 'boss_type') {
+        const nt = cleanBossType(arg);
+        this.catBoss.nextType = nt;
+        if (this.phase !== 'combat') this.catBoss.type = nt;
+        return;
+      }
+      if (this.over || this.phase !== 'combat') return;
+      const b = this.enemies.find(e => e.id === this.catBoss.eid && !e.dead);
+      const kit = PLAYABLE_BOSS_MAP[this.catBoss.type];
+      if (!b || !kit) return;
+      if (a === 'ability') triggerPlayerBossSkill(this, b, this.catBoss, 1, kit);
+      else if (a === 'dodge') triggerPlayerBossSkill(this, b, this.catBoss, 2, kit);
+      else if (a === 'interact') triggerPlayerBossSkill(this, b, this.catBoss, 3, kit);
+      return;
+    }
     if (this.king && id === this.king.id) return this.kingAction(a, arg);
     const p = this.getPlayer(id);
     if (!p || this.over) return;
@@ -257,11 +356,9 @@ export class World {
       }
       default: break;
     }
-    // sorte tem preço: cada prêmio bom deixa os gatos das próximas ondas mais fortes
-    if (!sl.boss) {
-      this.luckHeat += sl.id === 'jackpot' ? 2 : sl.id === 'pot' ? 0.5 : 1;
-      ev.heat = true;
-    }
+    // sorte tem preço: cada giro da roleta (inclusive tirar CHEFE!) deixa as próximas ondas e chefes mais fortes
+    this.luckHeat += sl.boss ? 0.8 : sl.id === 'jackpot' ? 2 : sl.id === 'pot' ? 0.5 : 1;
+    ev.heat = true;
     computeStats(p, this.ev);
     if (p._healPct) { this.healPlayer(p, p.maxHp * p._healPct); p._healPct = 0; }
     this.emit(ev);
@@ -443,10 +540,12 @@ export class World {
     if (p.shieldT > 0) { this.emit({ type: 'shield', x: p.x, y: p.y }); p.invulnT = 0.3; return false; }
     const dmg = amount * (1 - p.armor);
     p.hp -= dmg;
+    if (this.catBoss) this.catBoss.dmgDealt += dmg;
     p.invulnT = 0.55; p.flashT = 0.2;
     this.emit({ type: 'hurt', pid: p.id, x: p.x, y: p.y, v: Math.round(dmg) });
     if (p.hp <= 0) {
       p.hp = 0;
+      if (this.catBoss) this.catBoss.kills++;
       const others = this.players.filter(q => q !== p && !q.down && !q.dead);
       if (others.length) {
         p.down = true; p.downT = 25; p.reviveP = 0;
@@ -503,13 +602,15 @@ export class World {
     }
     if (opts.golden) { e.golden = true; e.goldT = 11; e.maxHp = Math.round(e.maxHp * 1.6); e.speed *= 1.35; }
     if (isBoss) {
-      // a vida do chefe nunca é menor que a do chefe anterior (a lista de chefes se repete em ciclo)
+      // Chefes (inclusive os invocados na Roleta do Risco!) sobem de vida a cada aparição
       const tier = def.mini ? 'mini' : 'main';
-      if (opts.gamble) e.maxHp = Math.max(e.maxHp, this.lastBossHp[tier]); // chefe da roleta não empurra a vida dos próximos chefes
-      else {
-        e.maxHp = Math.max(e.maxHp, Math.round(this.lastBossHp[tier] * (def.mini ? 1.15 : 1.2)));
-        this.lastBossHp[tier] = e.maxHp;
+      if (opts.gamble) {
+        this.gambleBossCount = (this.gambleBossCount || 0) + 1;
+        e.maxHp = Math.round(e.maxHp * (1.3 + 0.22 * (this.gambleBossCount - 1)));
       }
+      const stepMul = def.mini ? 1.25 : 1.3;
+      e.maxHp = Math.max(e.maxHp, Math.round(this.lastBossHp[tier] * stepMul));
+      this.lastBossHp[tier] = e.maxHp;
     }
     e.hp = e.maxHp;
     if (isBoss) {
@@ -1126,13 +1227,36 @@ export class World {
       plan.queue = plan.queue.filter((_, i) => i % 7 === 0); // só uma escolta pequena
     }
     if (this.king) { plan.queue = []; plan.duration = 45; this.king.energy = this.king.max = 40 + this.wave * 12; this.king.boss = this.wave % 3 === 0; plan.boss = null; }
+    if (this.catBoss) {
+      plan.boss = null;
+      plan.queue = plan.queue.filter((_, i) => i % 5 === 0); // escolta leve para gerar XP/ossinhos aos cães
+    }
     if (this.house && this.wave === 1) { const k = 1 + 0.5 * (this.players.length - 1); this.house.maxHp = Math.round(this.house.maxHp * k); this.house.hp = this.house.maxHp; }
     if (this.house && this.wave > 1) this.house.hp = Math.min(this.house.maxHp, this.house.hp + this.house.maxHp * 0.15); // conserto entre ondas
     this.spawnQueue = plan.queue;
     this.waveDuration = plan.duration;
     this.waveT = 0;
     this.phase = 'combat';
-    this.emit({ type: 'wave', n: this.wave, boss: !!plan.boss });
+    this.emit({ type: 'wave', n: this.wave, boss: !!(plan.boss || this.catBoss) });
+    if (this.catBoss) {
+      const cb = this.catBoss;
+      cb.type = cleanBossType(cb.nextType || cb.type);
+      const kit = PLAYABLE_BOSS_MAP[cb.type];
+      cb.max1 = kit.s1.cd; cb.max2 = kit.s2.cd; cb.max3 = kit.s3.cd;
+      cb.cd1 = 0; cb.cd2 = 0; cb.cd3 = 0;
+      const s = this.farSpawn(165);
+      const b = this.spawnEnemy(cb.type, s.x, s.y);
+      if (b) {
+        const nDogs = Math.max(1, this.players.length);
+        b.maxHp = Math.round((2300 + this.wave * 1350) * kit.hpMul * (1 + 0.72 * (nDogs - 1)));
+        b.hp = b.maxHp;
+        b.speed = kit.speed;
+        b.dmg = Math.round((15 + this.wave * 3.5) * (b.def.dmg / 20));
+        b.playerCtrl = true; b.ctrlId = cb.id;
+        b.eliteName = '😾 ' + cb.name; b.affixColor = '#ff6080'; b.named = true;
+        cb.eid = b.id; cb.maxHp = b.maxHp; cb.lastX = b.x; cb.lastY = b.y; cb.tp = (cb.tp || 0) + 1;
+      }
+    }
     if (plan.boss) {
       const s = this.farSpawn(135);
       this.spawnEnemy(plan.boss, s.x, s.y);
@@ -1166,10 +1290,18 @@ export class World {
       if (this.online && this.phaseT > 30) this.resolveVictory();
     } else if (this.phase === 'cards') {
       this.phaseT += dt;
-      const waiting = this.players.some(p => !p.dead && (p.cards || p.pendingPicks > 0));
-      for (const p of this.players) if (!p.cards && p.pendingPicks > 0) this.offerCards(p);
+      for (const p of this.players) {
+        if (p.isBot) {
+          while (p.cards || p.pendingPicks > 0) {
+            if (!p.cards) this.offerCards(p);
+            if (p.cards) this.chooseCard(p, 0); else break;
+          }
+        } else if (!p.cards && p.pendingPicks > 0) this.offerCards(p);
+      }
+      const waiting = this.players.some(p => !p.dead && !p.isBot && (p.cards || p.pendingPicks > 0));
+      const minWait = this.catBoss && this.wave > 0 && this.players.every(p => p.isBot) ? 3.2 : 0;
       const timeout = this.online ? 35 : Infinity;
-      if (!waiting || this.phaseT > timeout) {
+      if ((!waiting && this.phaseT >= minWait) || this.phaseT > timeout) {
         if (this.phaseT > timeout) for (const p of this.players) while (p.cards) this.chooseCard(p, 0);
         this.phase = 'countdown';
         this.countdown = this.wave === 0 ? 1.2 : 1.5;
@@ -1196,6 +1328,16 @@ export class World {
         const shift = this.spawnQueue[0].at - this.waveT;
         if (shift > 1.5) for (const q of this.spawnQueue) q.at -= shift - 1;
       }
+      if (this.catBoss) {
+        const bossAlive = this.enemies.some(e => e.playerCtrl && !e.dead);
+        if (!bossAlive) {
+          for (const e of this.enemies) e.dead = true;
+          this.enemies = [];
+          this.spawnQueue = [];
+          this.clearWave();
+        }
+        return;
+      }
       if (!this.spawnQueue.length && !this.enemies.some(e => !e.golden) && !(this.king && this.waveT < this.waveDuration)) {
         for (const e of this.enemies) if (e.golden) { e.dead = true; this.emit({ type: 'msg', text: 'O gato dourado fugiu!', color: '#c0a040' }); }
         this.enemies = this.enemies.filter(e => !e.dead);
@@ -1220,6 +1362,13 @@ export class World {
     this.phase = 'cards';
     this.phaseT = 0;
     if (this.victoryWave && this.wave === this.victoryWave && !this.endless) {
+      if (this.mode === 'catboss' || this.mode === 'versus') {
+        this.won = true;
+        this.zones = [];
+        this.projectiles = [];
+        this.endGame();
+        return;
+      }
       this.phase = 'victory';
       this.votes.clear();
       const t = this.victoryTally();
@@ -1294,6 +1443,7 @@ export class World {
         continue;
       }
       if (p.dead) continue;
+      if (p.isBot && this.phase === 'combat') this.updateBotDog(p, dt);
       p.aim = inp.aim;
       p.firing = !!inp.firing;
       if (!p.clientAuth) movePlayer(p, inp, dt, this.map, this);
@@ -1323,7 +1473,11 @@ export class World {
       if (e.dead) continue;
       if (e.golden) { this.updateGolden(e, dt); continue; }
       if (e.regen && e.hp < e.maxHp) e.hp = Math.min(e.maxHp, e.hp + e.maxHp * e.regen * dt);
-      if (e.boss) updateBoss(this, e, dt); else updateEnemy(this, e, dt);
+      if (e.playerCtrl && this.catBoss) {
+        updatePlayerBoss(this, e, this.catBoss, PLAYABLE_BOSS_MAP[this.catBoss.type], dt);
+        this.catBoss.lastX = e.x; this.catBoss.lastY = e.y;
+      } else if (e.boss) updateBoss(this, e, dt);
+      else updateEnemy(this, e, dt);
     }
     this.enemies = this.enemies.filter(e => !e.dead);
     this.updateProjectiles(dt);
@@ -1354,7 +1508,7 @@ export class World {
   }
 
   updateMidEvents(dt) {
-    if (this.wave < 3 || this.mode === 'bossrush' || this.king) return;
+    if (this.wave < 3 || this.mode === 'bossrush' || this.king || this.catBoss) return;
     this.midEventT -= dt;
     if (this.midEventT > 0) return;
     this.midEventT = 32 + this.rng() * 18;
@@ -1383,6 +1537,20 @@ export class World {
     if (this.over) return;
     this.over = true;
     this.emit({ type: 'gameover', wave: this.wave, score: this.score, time: this.time, won: this.won });
+  }
+
+  catBossSummary(dogFallback = 'dachshund', weaponFallback = 'pistol', coop = false) {
+    const cb = this.catBoss || {};
+    const bossWon = !this.won;
+    return {
+      wave: this.wave, waveCleared: Math.max(0, this.wave - 1), kills: cb.kills || 0, killsByType: {},
+      bones: (bossWon ? 260 : 80) + this.wave * 35, score: Math.round((cb.dmgDealt || 0) * 2 + (cb.kills || 0) * 400),
+      teamScore: Math.round(this.score), time: Math.round(this.time), abilities: 0, dodges: 0, cards: 0, revives: 0,
+      bosses: 0, bossKills: 0, queenKills: 0, evolutions: 0, mapId: this.mapId, coop,
+      players: this.players.filter(p => !p.isBot).length + 1, dogId: dogFallback, weaponId: weaponFallback, level: Math.max(1, this.wave),
+      dmgDealt: Math.round(cb.dmgDealt || 0), eventId: null, mode: 'catboss',
+      catBoss: true, king: true, bossWon, kingWon: bossWon, won: bossWon, bossType: cb.type || 'rei_maine',
+    };
   }
 
   summaryFor(p) {

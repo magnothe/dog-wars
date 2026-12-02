@@ -3,6 +3,7 @@ import { ui, useStore } from '../state/store.js';
 import { profile } from '../state/profile.js';
 import { touchStore } from '../game/input.js';
 import { Icon, Portrait, WeaponIcon } from './common.jsx';
+import { PLAYABLE_BOSS_MAP } from '../../../shared/data/modes.js';
 import { initAudio, sfx } from '../game/audio.js';
 
 // Analógico virtual flutuante (multi-toque isolado por touch identifier / pointerId).
@@ -177,6 +178,37 @@ function BattleTouchActions({ inp }) {
     initAudio();
     inp.trigger(code);
   };
+
+  if (hud?.isCatBoss) {
+    const cb = hud.modeInfo?.catBoss;
+    const kit = PLAYABLE_BOSS_MAP[cb?.t] || PLAYABLE_BOSS_MAP.rei_maine;
+    const bossArt = cb?.t === 'persa_gordo' ? 'persa' : cb?.t === 'siames_sombra' ? 'siames' : (cb?.t || 'rei_maine');
+    const c1 = cb?.c1 || 0, m1 = cb?.m1 || kit.s1.cd;
+    const c2 = cb?.c2 || 0, m2 = cb?.m2 || kit.s2.cd;
+    const c3 = cb?.c3 || 0, m3 = cb?.m3 || kit.s3.cd;
+    return (
+      <div className="touch-arc">
+        <button type="button" className={`touch-btn touch-dodge ${c3 <= 0.05 ? 'ready' : ''}`} onTouchStart={fire('KeyE')} onPointerDown={e => { if (e.pointerType !== 'touch') fire('KeyE')(e); }}>
+          <span className="t-emoji">💥</span>
+          <div className="cd-cover" style={{ height: `${Math.min(100, Math.max(0, (c3 / m3) * 100))}%` }} />
+          {c3 > 0.05 && <div className="cd-num">{Math.ceil(c3)}</div>}
+          <span className="t-lbl">PODER 3</span>
+        </button>
+        <button type="button" className={`touch-btn touch-skill ${c1 <= 0.05 ? 'ready' : ''}`} onTouchStart={fire('Space')} onPointerDown={e => { if (e.pointerType !== 'touch') fire('Space')(e); }}>
+          <Portrait id={bossArt} size={40} />
+          <div className="cd-cover" style={{ height: `${Math.min(100, Math.max(0, (c1 / m1) * 100))}%` }} />
+          {c1 > 0.05 && <div className="cd-num">{Math.ceil(c1)}</div>}
+          <span className="t-lbl">PODER 1</span>
+        </button>
+        <button type="button" className={`touch-btn touch-dodge ${c2 <= 0.05 ? 'ready' : ''}`} onTouchStart={fire('ShiftLeft')} onPointerDown={e => { if (e.pointerType !== 'touch') fire('ShiftLeft')(e); }}>
+          <Icon name="wind" size={26} />
+          <div className="cd-cover" style={{ height: `${Math.min(100, Math.max(0, (c2 / m2) * 100))}%` }} />
+          {c2 > 0.05 && <div className="cd-num">{Math.ceil(c2)}</div>}
+          <span className="t-lbl">INVESTIDA</span>
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="touch-arc">

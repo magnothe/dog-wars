@@ -6,7 +6,7 @@ import { WEAPON_MAP, WEAPONS } from '../../../shared/data/weapons.js';
 import { DOG_MAP, DOGS } from '../../../shared/data/dogs.js';
 import { RARITIES } from '../../../shared/data/rarity.js';
 import { GAMBLE_SLICES, GAMBLE_MIN_WAVE, GAMBLE_BOSS_CHANCE, gambleCost } from '../../../shared/data/gamble.js';
-import { MODE_MAP, MUTATOR_MAP, kingCost, kingUnlocked, KING_BOSSES } from '../../../shared/data/modes.js';
+import { MODE_MAP, MUTATOR_MAP, kingCost, kingUnlocked, KING_BOSSES, PLAYABLE_BOSSES, PLAYABLE_BOSS_MAP } from '../../../shared/data/modes.js';
 import { CATS, BOSS_MAP, BOSSES } from '../../../shared/data/cats.js';
 import { synergyHint, SYNERGY_MAP } from '../../../shared/data/synergies.js';
 import { DailyResult } from './Progress.jsx';
@@ -76,9 +76,9 @@ export function Hud({ engine }) {
   const ringUrl = frameURL('hud', 'ring_cd', 0, 128);
   const trigger = code => () => engine?.input?.trigger(code);
   return (
-    <div className={`hud ${layout.portrait ? 'hud-portrait' : 'hud-landscape'} ${hud.isKing ? 'hud-king' : ''}`} style={{ '--hs': layout.scale }}>
-      {/* canto superior esquerdo: jogador + arma/habilidades empilhados */}
-      <div className="hud-tl">
+    <div className={`hud ${layout.portrait ? 'hud-portrait' : 'hud-landscape'} ${hud.isKing ? 'hud-king' : ''} ${hud.isCatBoss ? 'hud-catboss' : ''}`} style={{ '--hs': layout.scale }}>
+      {/* canto superior esquerdo: jogador cão (oculto se for Rei ou Gato Chefão) */}
+      {!hud.isCatBoss && <div className="hud-tl">
       <div className="hud-player frame-mini">
         <Portrait id={hud.dogId} size={62} />
         <div className="hud-bars">
@@ -139,7 +139,8 @@ export function Hud({ engine }) {
           <div className="key">SHIFT</div>
         </div>
       </div>
-      </div>
+      </div>}
+      {hud.isCatBoss && <CatBossHud engine={engine} hud={hud} trigger={trigger} />}
       {/* centro: onda + chefe empilhados */}
       <div className="hud-tc">
       <div className="hud-wave">
@@ -206,7 +207,11 @@ export function Hud({ engine }) {
         </div>
       )}
       {hud.down && <div className="down-msg"><Icon name="revive" size={32} /> VOCÊ CAIU! Um aliado pode te reviver ({Math.ceil(hud.downT || 0)}s)</div>}
-      <div className="hud-hint">WASD mover • Mouse mirar/atirar • ESPAÇO habilidade • SHIFT esquivar • E interagir • F modo de tiro: <b style={{ color: '#80d0ff' }}>{FIRE_LABEL[hud.fireMode]}</b> • ESC menu</div>
+      <div className="hud-hint">
+        {hud.isCatBoss
+          ? <>WASD mover Chefão • Segure Mouse p/ atacar • <b>ESPAÇO</b> poder 1 • <b>SHIFT / Botão Dir.</b> investida • <b>E</b> poder 3 • ESC menu</>
+          : <>WASD mover • Mouse mirar/atirar • ESPAÇO habilidade • SHIFT esquivar • E interagir • F modo de tiro: <b style={{ color: '#80d0ff' }}>{FIRE_LABEL[hud.fireMode]}</b> • ESC menu</>}
+      </div>
       <Cards engine={engine} />
       {hud.isKing && <KingPanel engine={engine} hud={hud} />}
       {admin && adminHud && <AdminHudPanel engine={engine} hud={hud} />}
@@ -279,6 +284,64 @@ function ModeInfo({ mi }) {
       )}
       {mi.mutators && mi.mutators.length > 0 && <div className="mode-muts">{mi.mutators.map(id => <span key={id} title={MUTATOR_MAP[id]?.desc}>{MUTATOR_MAP[id]?.icon}</span>)}</div>}
       {mi.king && <div className="wave-sub" style={{ color: '#ff9a50' }}>😼 Rei dos Gatos: {mi.king.n}</div>}
+      {mi.catBoss && <div className="wave-sub" style={{ color: '#ff6080' }}>😾 Chefão: <b>{mi.catBoss.n}</b> ({PLAYABLE_BOSS_MAP[mi.catBoss.t]?.name})</div>}
+    </>
+  );
+}
+
+// ---------------------------------------------------------------- HUD do jogador que controla o Gato Chefão
+function CatBossHud({ engine, hud, trigger }) {
+  const cb = hud.modeInfo && hud.modeInfo.catBoss;
+  if (!cb) return null;
+  const kit = PLAYABLE_BOSS_MAP[cb.t] || PLAYABLE_BOSS_MAP.rei_maine;
+  const nextType = cb.nt || cb.t;
+  const skills = [
+    { key: 'ESPAÇO', code: 'Space', name: kit.s1.name, cd: cb.c1 || 0, max: cb.m1 || kit.s1.cd },
+    { key: 'SHIFT', code: 'ShiftLeft', name: kit.s2.name, cd: cb.c2 || 0, max: cb.m2 || kit.s2.cd },
+    { key: 'TECLA E', code: 'KeyE', name: kit.s3.name, cd: cb.c3 || 0, max: cb.m3 || kit.s3.cd },
+  ];
+  return (
+    <>
+      <div className="hud-tl catboss-tl">
+        <div className="hud-player frame-mini catboss-card">
+          <Portrait id={bossArt(cb.t)} size={62} />
+          <div className="hud-bars">
+            <div className="hud-name" style={{ color: '#ff7090' }}>😾 {kit.name} <span className="lv">{kit.role}</span></div>
+            <Bar value={cb.hp} max={Math.max(1, cb.mhp)} color="linear-gradient(180deg,#ff6080,#a81430)" h={14} label={cb.hp > 0 ? `${cb.hp} / ${cb.mhp}` : 'RENASCENDO NA PRÓX. RODADA'} />
+            <div className="hud-buffs">
+              <span className="buff" style={{ color: '#ffd040' }}>TIRO: {kit.primary.toUpperCase()}</span>
+              <span className="buff" style={{ color: '#ff9090' }}>CÃES DERRUBADOS: {cb.kl || 0}</span>
+            </div>
+          </div>
+        </div>
+        <div className="catboss-skills">
+          {skills.map(sk => {
+            const ready = sk.cd <= 0.05;
+            const pct = sk.max ? Math.max(0, Math.min(1, 1 - sk.cd / sk.max)) : 1;
+            return (
+              <button key={sk.key} type="button" className={`catboss-sk frame-mini ${ready ? 'ready' : ''}`} onClick={trigger(sk.code)}>
+                <div className="cd-cover" style={{ height: `${(1 - pct) * 100}%` }} />
+                <b>{sk.name}</b>
+                {!ready && <span className="cb-cd">{sk.cd.toFixed(1)}s</span>}
+                <small>{sk.key}</small>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      {hud.phase !== 'combat' && (
+        <div className="catboss-switch frame-mini">
+          <div className="cbs-title">😾 ESCOLHA SEU GATO CHEFÃO PARA A RODADA {(hud.wave || 0) + 1}:</div>
+          <div className="cbs-list">
+            {PLAYABLE_BOSSES.map(b => (
+              <button key={b.id} type="button" className={`cbs-item ${nextType === b.id ? 'sel' : ''}`} onClick={() => engine.pickBossType(b.id)}>
+                <Portrait id={bossArt(b.id)} size={36} />
+                <span>{b.name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </>
   );
 }
@@ -560,6 +623,8 @@ function Victory({ engine }) {
 
 // títulos da tela final por modo
 function goTitle(s) {
+  if (s.catBoss) return s.bossWon ? 'O CHEFÃO ESMAGOU A MATILHA!' : 'OS CACHORROS RESISTIRAM!';
+  if (s.mode === 'catboss') return s.won ? 'VITÓRIA DA MATILHA!' : 'O GATO CHEFÃO VENCEU!';
   if (s.king) return s.kingWon ? 'O REI VENCEU!' : 'O REI CAIU!';
   if (s.mode === 'race') return 'FIM DA CORRIDA!';
   if (s.won) return 'VITÓRIA!';
@@ -568,6 +633,8 @@ function goTitle(s) {
   return 'FIM DE JOGO';
 }
 function goSub(s) {
+  if (s.catBoss) return s.bossWon ? `Você caçou e derrubou todos os cachorros na rodada ${s.wave}!` : `Os cachorros sobreviveram às ${s.wave} rodadas contra você.`;
+  if (s.mode === 'catboss') return s.won ? `Vocês sobreviveram às ${s.wave} rodadas contra o Gato Chefão!` : `O Gato Chefão derrubou toda a matilha na rodada ${s.wave}!`;
   if (s.king) return s.kingWon ? `Seus gatos derrubaram todos os cachorros na rodada ${s.wave}!` : `Os cachorros aguentaram as ${s.wave} rodadas.`;
   if (s.mode === 'race') return s.race && s.race[0] ? `${s.race[0].name} juntou mais ossinhos!` : 'Tempo esgotado!';
   if (s.won && s.mode === 'bossrush') return 'Vocês derrotaram todos os chefes!';

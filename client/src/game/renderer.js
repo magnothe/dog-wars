@@ -196,7 +196,11 @@ export class Renderer {
       }
       case 'sfx': sfx(e.s, e); break;
       case 'shake': this.addShake(e.v * 0.3); break;
-      case 'msg': if (!e.pid || e.pid === meId) { const p = view.players.find(q => q.id === (e.pid || meId)); if (p) this.text(e.text, p.x, p.y - 34, e.color || '#fff', e.big ? 1.4 : 1, 1.8, -10); } break;
+      case 'msg':
+        // Avisos globais grandes (ex.: Sorveteiro, Gato Dourado, Chuva de Petiscos) aparecem no Banner HTML nítido
+        if (e.big && !e.pid) break;
+        if (!e.pid || e.pid === meId) { const p = view.players.find(q => q.id === (e.pid || meId)); if (p) this.text(e.text, p.x, p.y - 34, e.color || '#fff', e.big ? 1.3 : 1, 1.9, -10); }
+        break;
       case 'down': sfx('down'); break;
       case 'revived': sfx('revive'); this.burst(e.x, e.y, '#80ffa0', 20, 80, 0.7); this.sprite('fx2', 'st_revive', e.x, e.y - 22, { w: 12, dur: 1 }); break;
       case 'boss_dead': this.burst(e.x, e.y - 8, '#fff4c0', 10, 60, 0.6, 1.8); break;
@@ -322,9 +326,10 @@ export class Renderer {
     for (const b of this.bubbles) {
       b.t -= dt;
       ctx.globalAlpha = Math.min(1, b.t * 3);
-      const w = b.str.length * 4 + 4;
-      ctx.fillStyle = '#ffffff'; ctx.fillRect(b.x - w / 2 * 0.7, b.y - 6, w * 0.7, 6.5);
-      ctx.save(); ctx.translate(b.x, b.y - 5); ctx.scale(0.65, 0.65); drawText(ctx, b.str, 0, 1, '#a02040', 1, null, 'center'); ctx.restore();
+      const w = (b.str.length * 3.8 + 7) * 0.68;
+      ctx.fillStyle = '#120a18'; roundRect(ctx, b.x - w / 2 - 0.8, b.y - 7.3, w + 1.6, 8.6, 2.2); ctx.fill();
+      ctx.fillStyle = '#ffffff'; roundRect(ctx, b.x - w / 2, b.y - 6.5, w, 7, 1.8); ctx.fill();
+      ctx.save(); ctx.translate(b.x, b.y - 4.6); ctx.scale(0.62, 0.62); drawText(ctx, b.str, 0, 0, '#a02040', 1, null, 'center'); ctx.restore();
     }
     ctx.globalAlpha = 1;
     this.bubbles = this.bubbles.filter(b => b.t > 0);
@@ -482,6 +487,7 @@ export class Renderer {
     const ls = lightSprite('#ffffff', 64);
     const hole = (x, y, r, a = 1) => { l.globalAlpha = a; l.drawImage(ls, (x - cam.x - r) * k, (y - cam.y - r) * k, r * 2 * k, r * 2 * k); };
     for (const p of view.players || []) if (!p.dead) hole(p.x, p.y - 6, 95);
+    if (opts.me && opts.me.isCam) hole(opts.me.x, opts.me.y - 6, 110);
     for (const L of mapView.map.lights || []) hole(L.x, L.y, L.r * (L.torch ? 1 + Math.sin(this.time * 9 + L.x) * 0.06 : 1), 0.85);
     for (const pr of view.projectiles || []) if (pr.owner === 'e' || (pr.rar && RARITIES[pr.rar].tier >= 2)) hole(pr.x, pr.y, 18, 0.6);
     for (const f of this.flashes || []) hole(f.x, f.y, f.r, Math.min(1, f.t * 4));
