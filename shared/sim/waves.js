@@ -10,17 +10,22 @@ const BASE_WEIGHT = {
   angora: 2, azul_russo: 2, british: 2, branco: 2.5, ragdoll: 3, tricolor: 3, robo: 2,
 };
 
-export function scaling(n, players) {
+// heat = "cheiro de sorte": prêmios bons da Roleta do Risco (por jogador) deixam as ondas seguintes mais fortes
+export function scaling(n, players, heat = 0) {
   const k = n - 1;
   const np = Math.max(1, players);
+  const h = Math.max(0, Math.min(15, heat)); // limite para o modo sem fim não virar impossível
+  const dmg = (1 + 0.06 * k) * (1 + 0.05 * h);
+  const m = Math.max(0, n - 4);
   return {
-    hp: (1 + 0.10 * k + 0.0055 * k * k) * (1 + 0.55 * (np - 1)),
-    dmg: 1 + 0.045 * k,
-    speed: Math.min(1.45, 1 + 0.012 * k),
-    atk: Math.max(0.55, 1 - 0.012 * k),
-    count: 1 + 0.5 * (np - 1),
+    hp: (1 + 0.13 * k + 0.008 * k * k) * (1 + 0.55 * (np - 1)) * (1 + 0.12 * h),
+    dmg,
+    speed: Math.min(1.5, 1 + 0.014 * k),
+    atk: Math.max(0.5, 1 - 0.015 * k - 0.01 * h),
+    count: (1 + 0.5 * (np - 1)) * (1 + 0.06 * h),
     // cresce como a vida dos gatos comuns (curva quadrática), para os chefes acompanharem as ondas
-    bossHp: (1 + 0.10 * Math.max(0, n - 5) + 0.004 * Math.max(0, n - 5) ** 2) * (1 + 0.75 * (np - 1)),
+    bossHp: 1.25 * (1 + 0.14 * m + 0.006 * m * m) * (1 + 0.75 * (np - 1)) * (1 + 0.15 * h),
+    bossDmg: dmg * 1.15,
   };
 }
 
@@ -38,10 +43,10 @@ export function bossForWave(n, mapDef, ev) {
 }
 
 // Retorna { queue: [{ type, at, group }], boss, duration }
-export function buildWave(n, mapDef, ev, players, rng) {
-  const sc = scaling(n, players);
+export function buildWave(n, mapDef, ev, players, rng, heat = 0) {
+  const sc = scaling(n, players, heat);
   const boss = bossForWave(n, mapDef, ev);
-  let budget = (10 + n * 5.5 + n * n * 0.17) * sc.count * (ev.countMul || 1);
+  let budget = (12 + n * 6.2 + n * n * 0.2) * sc.count * (ev.countMul || 1);
   if (boss) budget *= BOSSES.find(b => b.id === boss)?.mini ? 0.55 : 0.4;
 
   let pool;

@@ -453,7 +453,7 @@ function Roulette({ engine, hud }) {
     <>
       <div className="roulette-bar">
         <span className="rb-title">ROLETA DO RISCO</span>
-        <span className="rb-info">Prêmios muito fortes, mas <b>{pct}%</b> de chance de invocar um <b className="rb-boss">CHEFE</b> na próxima onda</span>
+        <span className="rb-info">Prêmios muito fortes, mas <b>{pct}%</b> de chance de invocar um <b className="rb-boss">CHEFE</b> — e cada prêmio deixa as próximas ondas mais fortes</span>
         <Btn color={spun ? 'blue' : 'red'} small disabled={!spun && poor} onClick={() => setOpen(true)}>
           {spun ? 'VER RESULTADO' : poor ? <>PRECISA DE <Bones n={cost} /></> : <>APOSTAR <Bones n={cost} /></>}
         </Btn>
@@ -469,6 +469,7 @@ function Roulette({ engine, hud }) {
                 <div className="wr-text">
                   <b>{res.boss ? (gamble.summoned ? `CHEFE! ${gamble.bossName} vem na próxima onda!` : 'CHEFE! (um chefe extra já foi invocado para esta onda)') : res.name}</b>
                   <span>{res.boss ? `Consolação: ${gamble.consolation}` : gamble.extra || res.desc}</span>
+                  {gamble.heat && <span className="wr-heat">Os gatos sentiram o cheiro da sua sorte: as próximas ondas ficaram mais fortes!</span>}
                 </div>
               </div>
             ) : (

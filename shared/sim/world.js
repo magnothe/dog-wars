@@ -66,6 +66,7 @@ export class World {
     this.votes = new Map();
     this.lastBossHp = { main: 0, mini: 0 };
     this.gambleBoss = null; // chefe invocado pela Roleta do Risco para a próxima onda
+    this.luckHeat = 0;      // prêmios bons da roleta somados: deixam as próximas ondas mais fortes
     this.boss = null;
     this.storm = false;
     this.stormT = 30;
@@ -255,6 +256,11 @@ export class World {
         break;
       }
       default: break;
+    }
+    // sorte tem preço: cada prêmio bom deixa os gatos das próximas ondas mais fortes
+    if (!sl.boss) {
+      this.luckHeat += sl.id === 'jackpot' ? 2 : sl.id === 'pot' ? 0.5 : 1;
+      ev.heat = true;
     }
     computeStats(p, this.ev);
     if (p._healPct) { this.healPlayer(p, p.maxHp * p._healPct); p._healPct = 0; }
@@ -475,7 +481,7 @@ export class World {
       id: this.nextId++, type, def, x, y, vx: 0, vy: 0, kx: 0, ky: 0,
       r: def.r * (elite ? 1.25 : 1), hp: 0, maxHp: Math.round(def.hp * hpMul * (elite ? 3 : 1)),
       speed: def.speed * sc.speed * (this.ev.enemySpeedMul || 1) * (isBoss ? 1 : (0.92 + this.rng() * 0.16)),
-      dmg: def.dmg * sc.dmg * (elite ? 1.3 : 1),
+      dmg: def.dmg * (isBoss ? (sc.bossDmg || sc.dmg) : sc.dmg) * (elite ? 1.3 : 1),
       t: this.rng() * 10, atkCd: 0.5, shotCd: 0.8 + this.rng() * 1.5, skillCd: 1 + this.rng() * 2,
       state: 'move', stateT: 0, facing: 1, flashT: 0,
       frozenT: 0, bubbleT: 0, slipT: 0, stunT: 0, markT: 0, burnT: 0, burnDps: 0, burnBy: null,
@@ -1111,9 +1117,10 @@ export class World {
     this.wave++;
     // Modo Chefão: cada onda vale por ~2,5 ondas normais na força dos gatos
     const effWave = this.mode === 'bossrush' ? Math.round(this.wave * 2.5) + 2 : this.wave;
-    this.sc = scaling(effWave, this.players.length);
+    const heat = this.luckHeat / Math.max(1, this.players.length);
+    this.sc = scaling(effWave, this.players.length, heat);
     this.atkMul = this.sc.atk;
-    const plan = buildWave(effWave, this.mapDef, this.ev, this.players.length, this.rng);
+    const plan = buildWave(effWave, this.mapDef, this.ev, this.players.length, this.rng, heat);
     if (this.mode === 'bossrush') {
       plan.boss = BOSS_RUSH[(this.wave - 1) % BOSS_RUSH.length];
       plan.queue = plan.queue.filter((_, i) => i % 7 === 0); // só uma escolta pequena
@@ -1179,7 +1186,7 @@ export class World {
       while (this.spawnQueue.length && this.spawnQueue[0].at <= this.waveT && alive < cap) {
         const q = this.spawnQueue.shift();
         const s = this.farSpawn();
-        const elite = this.wave >= 8 && this.rng() < 0.04 + this.wave * 0.001;
+        const elite = this.wave >= 6 && this.rng() < 0.05 + this.wave * 0.0015;
         for (let i = 0; i < q.group; i++) {
           this.spawnEnemy(q.type, s.x + (this.rng() - 0.5) * 24, s.y + (this.rng() - 0.5) * 24, { elite: elite && i === 0 });
         }
