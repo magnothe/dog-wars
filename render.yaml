@@ -13,3 +13,18 @@ services:
     envVars:
       - key: NODE_VERSION
         value: "24"
+
+  # Mesmo servidor na Virgínia (leste dos EUA): a região do Render mais perto do Brasil (~150 ms em vez de ~250 ms).
+  # O Render não muda a região de um serviço que já existe, por isso é um serviço novo.
+  - type: web
+    name: dog-wars-va
+    runtime: node
+    plan: free
+    region: virginia
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
