@@ -237,7 +237,8 @@ export const DOGS = [
 
 // Raças com sprite sheet desenhada (assets_src/sheets). As demais ficam na coleção como "em breve"
 // e aparecem automaticamente quando uma folha nova for adicionada ao tools/manifest.mjs.
-export const DOGS_WITH_ART = ['dachshund', 'chihuahua', 'golden', 'poodle', 'border_collie', 'bulldog', 'husky', 'german_shepherd', 'rottweiler', 'saint_bernard'];
+export const DOGS_WITH_ART = ['dachshund', 'chihuahua', 'golden', 'poodle', 'border_collie', 'bulldog', 'husky', 'german_shepherd', 'rottweiler', 'saint_bernard',
+  'beagle', 'pug', 'corgi', 'dalmatian', 'greyhound', 'doberman', 'akita', 'pomeranian', 'shiba', 'caramelo'];
 for (const d of DOGS) d.art = DOGS_WITH_ART.includes(d.id);
 export const DOG_MAP = Object.fromEntries(DOGS.map(d => [d.id, d]));
 export const DOG_IDS = DOGS.map(d => d.id);

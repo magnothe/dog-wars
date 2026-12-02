@@ -36,6 +36,23 @@ function cropRaw(img, b) {
   return { w, h, data: out };
 }
 
+// Retrato com fundo magenta (folhas novas): tudo que não é o bloco principal vira a cor `bg`
+// e o retrato é completado até ficar quadrado (a interface desenha retratos sempre quadrados).
+function portraitFill(pr, lab, subW, big, bg) {
+  const c = [1, 3, 5].map(i => parseInt(bg.slice(i, i + 2), 16));
+  for (let y = 0; y < pr.h; y++) for (let x = 0; x < pr.w; x++) {
+    if (lab[(big.y + y) * subW + big.x + x] === big.id) continue;
+    const di = (y * pr.w + x) * 4;
+    pr.data[di] = c[0]; pr.data[di + 1] = c[1]; pr.data[di + 2] = c[2]; pr.data[di + 3] = 255;
+  }
+  if (pr.w === pr.h) return pr;
+  const n = Math.max(pr.w, pr.h), ox = (n - pr.w) >> 1, oy = n - pr.h;
+  const out = Buffer.alloc(n * n * 4);
+  for (let i = 0; i < n * n; i++) { out[i * 4] = c[0]; out[i * 4 + 1] = c[1]; out[i * 4 + 2] = c[2]; out[i * 4 + 3] = 255; }
+  for (let y = 0; y < pr.h; y++) pr.data.copy(out, ((oy + y) * n + ox) * 4, y * pr.w * 4, (y + 1) * pr.w * 4);
+  return { w: n, h: n, data: out };
+}
+
 // recorte com remoção do fundo amostrado nas bordas da região
 function cropKeyed(img, b, noHue, opt = {}) {
   const [x0, y0, x1, y1] = b.map(Math.round);
@@ -463,7 +480,8 @@ for (const [num, entry] of Object.entries(SHEETS)) {
         const r = components(sfg, sub.w, sub.h, 0, 30);
         const big = r.comps.reduce((a, c) => (c.area > a.area ? c : a));
         // retratos são opacos: recorta o retângulo do bloco principal
-        out.push(cropRaw(img, [bb[0] + big.x, bb[1] + big.y, bb[0] + big.x + big.w, bb[1] + big.y + big.h])); continue;
+        const pr = cropRaw(img, [bb[0] + big.x, bb[1] + big.y, bb[0] + big.x + big.w, bb[1] + big.y + big.h]);
+        out.push(s.bg ? portraitFill(pr, r.lab, sub.w, big, s.bg) : pr); continue;
       }
       if (s.one) sel = [sel.reduce((a, b) => (b.area > a.area ? b : a))];
       else {
@@ -513,8 +531,14 @@ for (const [, e] of Object.entries(SHEETS)) {
   if (!e.dance) continue;
   const [r, c] = e.danceRef;
   const ref = frameByKey.get(`${e.id}/${DANCE_ANIMS[r]}/${c}`), run = frameByKey.get(e.id + '/run/0');
-  if (ref && run && charFactor[e.id]) danceFactor[e.id] = Math.min(1, charFactor[e.id] * (run.h * 1.08) / ref.h);
-  else report.push(`${e.id}: sem referência de escala para as danças`);
+  if (ref && run && charFactor[e.id]) {
+    let k = Math.min(1, charFactor[e.id] * (run.h * 1.08) / ref.h);
+    // nenhum quadro de dança passa de 1,6x a altura da corrida (cachorros em pé ficariam gigantes perto dos outros)
+    let hmax = 0;
+    for (const an of DANCE_ANIMS) for (let i = 0; frameByKey.has(`${e.id}/${an}/${i}`); i++) hmax = Math.max(hmax, frameByKey.get(`${e.id}/${an}/${i}`).h);
+    if (hmax) k = Math.min(k, charFactor[e.id] * run.h * 1.6 / hmax);
+    danceFactor[e.id] = k;
+  } else report.push(`${e.id}: sem referência de escala para as danças`);
 }
 const UI_ANIMS = /^(portrait|icon)/;
 const NO_SCALE_WEAPON_ANIMS = new Set(['proj', 'flame', 'explosion', 'explosion2', 'explosion3', 'fx', 'icon', 'evo']);

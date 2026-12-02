@@ -187,6 +187,9 @@ export class Renderer {
         sfx('bark', e);
         const p = view.players.find(q => q.id === e.pid);
         this.text(e.name.toUpperCase() + '!', e.x, e.y - 28, '#ffd040', 1, 1.1, -14);
+        // toca a animação "special" da folha do cachorro uma vez (habilidades sem investida/giro também mostram a pose)
+        if (!this._abAnim) this._abAnim = new Map();
+        this._abAnim.set(e.pid, performance.now());
         if (e.ab === 'sausage_rush' && p) this.sprite('dachshund', 'fx_dash', e.x, e.y, { w: 60, dur: 0.5, ay: 0.8, flip: p.facing < 0 });
         if (e.ab === 'frost_storm') this.sprite('husky', 'fx_storm', e.x, e.y, { w: 130, dur: 0.9, ay: 0.7, alpha: 0.9 });
         if (e.ab === 'tactics') this.sprite('border_collie', 'fx_tactics', e.x, e.y, { w: 40, dur: 0.6, ay: 0.85 });
@@ -567,6 +570,17 @@ export class Renderer {
     }
     else if (recentShot && has(id, 'attack')) { anim = 'attack'; fi = Math.floor(time * 10); }
     else { anim = has(id, 'idle') ? 'idle' : 'run'; fi = has(id, 'idle') ? Math.floor(time * 3.5 + h) : 0; }
+    // Galgo em Velocidade da Luz: corre com os quadros elétricos do especial
+    if (anim === 'run' && moving && p.trailT > 0 && id === 'greyhound' && has(id, 'special')) {
+      const n = count(id, 'special');
+      anim = 'special'; fi = 2 + (Math.abs(Math.floor(time * 12 + h)) % Math.max(1, n - 2));
+    }
+    // acabou de usar a habilidade: mostra a animação especial uma vez (~10 quadros/s)
+    const abAt = this._abAnim && this._abAnim.get(p.id);
+    if (abAt && anim !== 'ko' && anim !== 'special' && has(id, 'special')) {
+      const n = count(id, 'special'), el = (performance.now() - abAt) / 1000;
+      if (el < n / 10) { anim = 'special'; fi = Math.floor(el * 10); } else this._abAnim.delete(p.id);
+    }
     // dança (só parado, em pé e sem outra ação em andamento)
     const danceDef = DANCE_MAP[p.dance || p.dn];
     const idleNow = anim === 'idle' || (anim === 'run' && !moving);
@@ -1086,8 +1100,15 @@ export class Renderer {
       ctx.globalAlpha = Math.min(1, (a.t || 1) * 4) * 0.9;
       drawFrame(ctx, f, a.x, a.y, sc, a.facing < 0);
       ctx.globalAlpha = 1;
+    } else if (frame('doberman', 'fx_turret', 2)) {
+      // torreta de petiscos do Dobermann (desenhada na folha dele): tripé, vira para o alvo
+      const f = frame('doberman', 'fx_turret', 2);
+      ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(a.x, a.y + 0.5, 7, 2.2, 0, 0, TAU); ctx.fill();
+      drawFrame(ctx, f, a.x, a.y + 1, 14 / f.h, Math.cos(a.aim || 0) < 0);
+      const pct = (a.t || 0) / (a.max || 1);
+      ctx.fillStyle = '#120a18'; ctx.fillRect(a.x - 6, a.y + 3, 12, 2); ctx.fillStyle = '#60d0ff'; ctx.fillRect(a.x - 6, a.y + 3, 12 * pct, 2);
     } else {
-      // torreta de petiscos
+      // torreta de petiscos (sem arte)
       ctx.fillStyle = 'rgba(0,0,0,0.3)'; ctx.beginPath(); ctx.ellipse(a.x, a.y + 1, 7, 2.5, 0, 0, TAU); ctx.fill();
       ctx.fillStyle = '#5a5a68'; ctx.fillRect(a.x - 5, a.y - 6, 10, 7);
       ctx.fillStyle = '#8a8a9c'; ctx.fillRect(a.x - 4, a.y - 9, 8, 4);

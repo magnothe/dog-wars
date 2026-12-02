@@ -6,7 +6,10 @@ import { DOG_MAP } from '../../../shared/data/dogs.js';
 import { RARITY_ORDER } from '../../../shared/data/rarity.js';
 
 // Altura no mundo (unidades) de cada cachorro em pé
-const DOG_H = { dachshund: 15, chihuahua: 14, golden: 19, poodle: 17, border_collie: 18, bulldog: 17, husky: 19, german_shepherd: 20, rottweiler: 20, saint_bernard: 22 };
+const DOG_H = {
+  dachshund: 15, chihuahua: 14, golden: 19, poodle: 17, border_collie: 18, bulldog: 17, husky: 19, german_shepherd: 20, rottweiler: 20, saint_bernard: 22,
+  beagle: 16, pug: 15, corgi: 15, dalmatian: 19, greyhound: 19, doberman: 20, akita: 19, pomeranian: 14, shiba: 17, caramelo: 18,
+};
 
 // Gatos sem folha própria usam a arte de outra raça, tingida
 const CAT_SUB = {

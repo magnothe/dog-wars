@@ -8,6 +8,8 @@
 
 const R = ['comum', 'incomum', 'rara', 'epica', 'lendaria', 'mitica'];
 const one = box => ({ box, one: true });
+// retrato com fundo magenta: o fundo vira roxo escuro e o retrato fica quadrado
+const face = box => ({ box, one: true, bg: '#3a2348' });
 const crop = box => ({ box, crop: true });
 // quadro colado nos vizinhos: recorta só o que está na caixa, sem os restos encostados nas laterais
 const clip = box => ({ box, clip: true });
@@ -188,6 +190,43 @@ export const SHEETS = {
     special: [{ box: [882, 522, 1180, 598], one: true, split: 2 }, one([1195, 522, 1335, 598])], fx_dash: one([290, 522, 875, 600]),
     portrait: one([100, 645, 218, 752]) } },
 
+  // ------------------------------------------------------------ cachorros (folhas 67-76)
+  67: { id: 'beagle', kind: 'dog', anims: {
+    run: [180, 35, 1085, 165], attack: [185, 185, 890, 305], hurt: [190, 325, 640, 455], ko: [190, 475, 855, 600],
+    special: [195, 615, 1300, 750], portrait: face([1095, 35, 1345, 280]) } },
+  68: { id: 'pug', kind: 'dog', anims: {
+    run: [115, 65, 1045, 168], attack: [115, 212, 730, 312], hurt: [115, 330, 520, 456],
+    ko: [clip([112, 503, 249, 592]), clip([249, 503, 388, 592]), clip([388, 503, 526, 592]), clip([526, 503, 682, 592])],
+    special: [clip([112, 628, 252, 746]), clip([252, 628, 386, 746]), clip([386, 628, 528, 746]), clip([678, 628, 820, 746]), clip([820, 628, 955, 746]), clip([955, 628, 1094, 746])],
+    portrait: face([1085, 15, 1357, 285]) } },
+  69: { id: 'corgi', kind: 'dog', anims: {
+    run: [165, 40, 915, 150], attack: [168, 170, 890, 280], hurt: [165, 293, 815, 405], ko: [155, 422, 1150, 527],
+    special: [30, 590, 1165, 752], portrait: face([1165, 10, 1364, 210]) } },
+  70: { id: 'dalmatian', kind: 'dog', anims: {
+    run: [160, 45, 930, 165], attack: [180, 185, 1190, 315], hurt: [170, 325, 780, 460], ko: [170, 482, 1050, 590],
+    special: [190, 596, 1355, 760], portrait: face([1148, 2, 1372, 236]) } },
+  71: { id: 'greyhound', kind: 'dog', anims: {
+    run: [clip([18, 50, 209, 170]), clip([209, 50, 386, 170]), clip([386, 50, 569, 170]), clip([569, 50, 750, 170]), clip([750, 50, 894, 170]), clip([894, 50, 1100, 170])],
+    attack: [18, 222, 1085, 326], hurt: [25, 360, 695, 482], ko: [30, 508, 845, 615], special: [25, 643, 1360, 758],
+    portrait: face([1128, 48, 1346, 264]) } },
+  // Dobermann: o especial monta a torreta ao lado; fx_turret = a torreta sozinha (pequena, atirando, tripé)
+  72: { id: 'doberman', kind: 'dog', anims: {
+    run: [180, 25, 1095, 140], attack: [180, 150, 860, 275], hurt: [180, 280, 575, 410], ko: [180, 430, 705, 515],
+    special: [clip([180, 524, 321, 645]), clip([321, 524, 482, 645]), clip([482, 524, 636, 645]), clip([636, 524, 790, 645]), clip([790, 524, 970, 645]), clip([970, 524, 1150, 645]), clip([1150, 524, 1340, 645])],
+    fx_turret: [200, 660, 700, 755], portrait: face([1131, 10, 1366, 250]) } },
+  73: { id: 'akita', kind: 'dog', anims: {
+    run: [160, 50, 1075, 162], attack: [160, 170, 1125, 322], hurt: [155, 338, 875, 470], ko: [155, 494, 915, 606],
+    special: [160, 625, 1135, 752], portrait: face([1165, 15, 1358, 222]) } },
+  74: { id: 'pomeranian', kind: 'dog', anims: {
+    run: [150, 30, 1060, 162], attack: [215, 175, 985, 310], hurt: [210, 322, 745, 455], ko: [215, 465, 1075, 600],
+    special: [295, 612, 1325, 758], portrait: face([1082, 7, 1361, 285]) } },
+  75: { id: 'shiba', kind: 'dog', anims: {
+    run: [195, 22, 915, 150], attack: [195, 172, 930, 293], hurt: [195, 312, 795, 440], ko: [190, 456, 880, 578],
+    special: [210, 580, 1140, 762], portrait: face([1170, 9, 1349, 222]) } },
+  76: { id: 'caramelo', kind: 'dog', anims: {
+    run: [30, 40, 960, 190], attack: [30, 222, 990, 372], hurt: [30, 402, 600, 555], ko: [675, 412, 1340, 548],
+    special: [700, 586, 1340, 750], portrait: face([1059, 21, 1351, 320]) } },
+
   // ------------------------------------------------------------ projéteis e efeitos extras
   54: { id: 'projectiles2', kind: 'fx', anims: {
     frisbee: [5, 28, 1370, 80], cheese: [15, 112, 1360, 168], bone: [5, 192, 1372, 256], duck: [15, 288, 1360, 342],
@@ -310,6 +349,16 @@ const DANCE_REF = {
   german_shepherd: [0, 0], husky: [0, 2], dachshund: [3, 5], chihuahua: [0, 1], golden: [0, 0],
   poodle: [0, 0], rottweiler: [0, 0], border_collie: [0, 0], saint_bernard: [0, 0], bulldog: [0, 0],
 };
+// folhas novas: número de colunas varia (6 a 8) -> cada fileira é uma caixa e os quadros saem dos maiores desenhos
+const DANCE_REF_ROWS = {
+  beagle: [1, 4], pug: [1, 0], corgi: [0, 5], dalmatian: [1, 5], greyhound: [0, 0],
+  doberman: [1, 0], akita: [3, 0], pomeranian: [3, 0], shiba: [1, 0], caramelo: [0, 0],
+};
+for (const [dog, ref] of Object.entries(DANCE_REF_ROWS)) {
+  const anims = {};
+  DANCE_ANIMS.forEach((anim, r) => { const [y0, y1] = DANCE_ROWS[r]; anims[anim] = [0, y0, 1376, y1]; });
+  SHEETS['dance_' + dog] = { id: dog, kind: 'dog', dance: true, danceRef: ref, anims };
+}
 for (const [dog, ref] of Object.entries(DANCE_REF)) {
   const anims = {};
   DANCE_ANIMS.forEach((anim, r) => {
