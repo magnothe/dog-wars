@@ -23,8 +23,9 @@ export function scaling(n, players, heat = 0) {
     speed: Math.min(1.5, 1 + 0.014 * k),
     atk: Math.max(0.5, 1 - 0.015 * k - 0.01 * h),
     count: (1 + 0.5 * (np - 1)) * (1 + 0.06 * h),
-    // Chefes bem mais resistentes e crescendo forte desde as primeiras ondas
-    bossHp: 2.15 * (1 + 0.25 * k + 0.018 * k * k) * (1 + 0.85 * (np - 1)) * (1 + 0.22 * h),
+    // Chefes resistentes e crescendo desde as primeiras ondas (1.505 = 2.15 com 30% a menos de vida).
+    // A "escada" de vida entre chefes (world.spawnEnemy) parte deste valor, então todo chefe fica 30% mais fraco.
+    bossHp: 1.505 * (1 + 0.25 * k + 0.018 * k * k) * (1 + 0.85 * (np - 1)) * (1 + 0.22 * h),
     bossDmg: dmg * 1.2,
   };
 }

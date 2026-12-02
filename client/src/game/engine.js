@@ -718,7 +718,10 @@ function buildHud(view, me, extra) {
     abilityCd: me.abilityCd, abilityMax: me.abilityMax || dog.ability.cd, abilityName: dog.ability.name, dogId: me.dogId,
     dodgeCd: me.dodgeCd, dodgeMax: 1.1 * (me.dodgeCdMul || 1),
     wave: view.wave, phase: view.phase, countdown: view.countdown, remaining: view.remaining, killed: view.totalKilled,
-    myKills: me.kills, bones: Math.round(me.bones), spunWave: Math.max(me.spunWave || 0, me.sw || 0), score: Math.round(view.score), time: view.time, pend: me.pendingPicks ?? me.pend ?? 0,
+    myKills: me.kills, bones: Math.round(me.bones), spunWave: Math.max(me.spunWave || 0, me.sw || 0),
+    // quem já girou a roleta nesta onda (só uma aposta por onda para o time todo)
+    gambler: (view.players.find(p => p !== me && Math.max(p.spunWave || 0, p.sw || 0) === view.wave) || {}).name || null,
+    score: Math.round(view.score), time: view.time, pend: me.pendingPicks ?? me.pend ?? 0,
     down: !!me.down, dead: !!me.dead, downT: me.downT, buffs: me.buffs || {}, taken: me.tk && me.tk.length ? me.tk : me.taken || [],
     boss: boss ? { name: BOSS_MAP[boss.type]?.name || '', title: BOSS_MAP[boss.type]?.title || '', hp: boss.hp, maxHp: boss.maxHp, phase: boss.phase, armor: boss.armor, type: boss.type } : null,
     players: view.players.map(p => ({ id: p.id, name: p.name, rc: p.rc || 0, dogId: p.dogId, hp: Math.round(p.hp), maxHp: p.maxHp, down: !!p.down, dead: !!p.dead, connected: p.connected !== 0 && p.connected !== false, me: p === me })),

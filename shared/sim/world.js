@@ -316,6 +316,9 @@ export class World {
   spinGamble(p) {
     if (this.phase !== 'cards' || this.wave < GAMBLE_MIN_WAVE || p.dead || p.down) return;
     if (p.spunWave === this.wave) return;
+    // só UMA aposta por onda para o time todo: o primeiro que girar fica com a vez
+    const other = this.players.find(o => o !== p && o.spunWave === this.wave);
+    if (other) { this.emit({ type: 'msg', pid: p.id, text: `${other.name} já apostou nesta onda!`, color: '#ff6060' }); return; }
     const cost = gambleCost(this.wave);
     if (p.bones < cost) { this.emit({ type: 'msg', pid: p.id, text: 'Ossinhos insuficientes para girar!', color: '#ff6060' }); return; }
     p.bones -= cost;
@@ -605,12 +608,16 @@ export class World {
       // Chefes (inclusive os invocados na Roleta do Risco!) sobem de vida a cada aparição
       const tier = def.mini ? 'mini' : 'main';
       if (opts.gamble) {
+        // chefe da Roleta: mais forte a cada vez, pelo menos igual ao último chefe do mesmo tipo,
+        // mas NÃO entra na "escada" — senão cada roleta inflava todos os chefes seguintes (bola de neve)
         this.gambleBossCount = (this.gambleBossCount || 0) + 1;
-        e.maxHp = Math.round(e.maxHp * (1.3 + 0.22 * (this.gambleBossCount - 1)));
+        e.maxHp = Math.round(e.maxHp * (1.15 + 0.1 * (this.gambleBossCount - 1)));
+        e.maxHp = Math.max(e.maxHp, this.lastBossHp[tier]);
+      } else {
+        const stepMul = def.mini ? 1.25 : 1.3;
+        e.maxHp = Math.max(e.maxHp, Math.round(this.lastBossHp[tier] * stepMul));
+        this.lastBossHp[tier] = e.maxHp;
       }
-      const stepMul = def.mini ? 1.25 : 1.3;
-      e.maxHp = Math.max(e.maxHp, Math.round(this.lastBossHp[tier] * stepMul));
-      this.lastBossHp[tier] = e.maxHp;
     }
     e.hp = e.maxHp;
     if (isBoss) {

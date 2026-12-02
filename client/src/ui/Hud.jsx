@@ -496,12 +496,13 @@ function Roulette({ engine, hud }) {
   if (!hud || hud.wave < GAMBLE_MIN_WAVE || hud.phase !== 'cards') return null;
   const cost = gambleCost(hud.wave);
   const spun = hud.spunWave === hud.wave;
+  const taken = !spun && hud.gambler; // outro jogador já apostou nesta onda
   const poor = hud.bones < cost;
   const pct = Math.round(GAMBLE_BOSS_CHANCE * 100);
   const spinning = phase === 'spinning';
   const busy = phase === 'waiting' || spinning;
   const spin = () => {
-    if (spun || poor || busy) return;
+    if (spun || taken || poor || busy) return;
     setPhase('waiting');
     engine.spinGamble();
     setTimeout(() => setPhase(p => (p === 'waiting' ? 'idle' : p)), 2500);
@@ -517,8 +518,8 @@ function Roulette({ engine, hud }) {
       <div className="roulette-bar">
         <span className="rb-title">ROLETA DO RISCO</span>
         <span className="rb-info">Prêmios muito fortes, mas <b>{pct}%</b> de chance de invocar um <b className="rb-boss">CHEFE</b> — e cada prêmio deixa as próximas ondas mais fortes</span>
-        <Btn color={spun ? 'blue' : 'red'} small disabled={!spun && poor} onClick={() => setOpen(true)}>
-          {spun ? 'VER RESULTADO' : poor ? <>PRECISA DE <Bones n={cost} /></> : <>APOSTAR <Bones n={cost} /></>}
+        <Btn color={spun ? 'blue' : 'red'} small disabled={!spun && (taken || poor)} onClick={() => setOpen(true)}>
+          {spun ? 'VER RESULTADO' : taken ? `${hud.gambler.toUpperCase()} JÁ APOSTOU` : poor ? <>PRECISA DE <Bones n={cost} /></> : <>APOSTAR <Bones n={cost} /></>}
         </Btn>
       </div>
       {open && (
@@ -550,7 +551,7 @@ function Roulette({ engine, hud }) {
               </div>
             )}
             <div className="go-buttons">
-              {!spun && phase !== 'done' && <Btn color="red" disabled={poor || phase !== 'idle'} onClick={spin}>{phase === 'idle' ? <>GIRAR <Bones n={cost} /></> : 'GIRANDO...'}</Btn>}
+              {!spun && phase !== 'done' && <Btn color="red" disabled={taken || poor || phase !== 'idle'} onClick={spin}>{taken && phase === 'idle' ? `${hud.gambler.toUpperCase()} JÁ APOSTOU` : phase === 'idle' ? <>GIRAR <Bones n={cost} /></> : 'GIRANDO...'}</Btn>}
               <Btn color="blue" disabled={spinning} onClick={close}>{phase === 'done' ? 'OK' : 'VOLTAR ÀS CARTAS'}</Btn>
             </div>
           </div>
