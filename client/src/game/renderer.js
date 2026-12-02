@@ -547,6 +547,7 @@ export class Renderer {
     let targetDir = st.lastDir;
     if (moving && Math.abs(vx) > 18) targetDir = vx < 0 ? -1 : 1;
     else if (!moving && (recentShot || p.firing)) targetDir = Math.cos(p.aim || 0) < 0 ? -1 : 1;
+    else if (!isMe && !moving && p.facing) targetDir = p.facing < 0 ? -1 : 1;
     const backpedaling = false;
 
     let anim = 'idle', fi = 0;

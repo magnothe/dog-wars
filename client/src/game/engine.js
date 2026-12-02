@@ -5,7 +5,7 @@ import { MapView, buildHubMap, HUB_BUILDINGS, drawLaunchPad } from './mapRender.
 import { drawText } from './pixel.js';
 import { initAudio, playMusic, sfx, setVolumes } from './audio.js';
 import { World } from '../../../shared/sim/world.js';
-import { generateMap, pointBlocked, collideCircle } from '../../../shared/sim/mapgen.js';
+import { CELL, buildGrid, computeFlow, flowDir, generateMap, pointBlocked, collideCircle } from '../../../shared/sim/mapgen.js';
 import { newPlayer, computeStats, movePlayer, tickPlayerTimers, tryDodge } from '../../../shared/sim/player.js';
 import { freshMods } from '../../../shared/data/upgrades.js';
 import { MAP_MAP } from '../../../shared/data/maps.js';
@@ -318,18 +318,20 @@ class TitleScene {
 
 // ======================================================================= LOBBY (Vila Canina animada + treino)
 const HUB_NPCS = [
-  { id: 'npc1', dogId: 'golden', name: 'Bolinha', hat: 'bandana', collar: '#3070e0', weaponId: 'tennis_launcher', x: 185, y: 125 },
-  { id: 'npc2', dogId: 'husky', name: 'Thor', hat: 'glasses', collar: '#30c050', weaponId: 'shotgun', x: 430, y: 125 },
-  { id: 'npc3', dogId: 'poodle', name: 'Mel', hat: 'party', collar: '#ff80c0', weaponId: 'bubble_gun', x: 495, y: 360 },
-  { id: 'npc4', dogId: 'bulldog', name: 'Brutus', hat: 'viking', collar: '#e03030', weaponId: 'minigun', x: 110, y: 360 },
-  { id: 'npc5', dogId: 'chihuahua', name: 'Pipoca', hat: 'cowboy', collar: '#f0c020', weaponId: 'dual_pistols', x: 255, y: 175 },
-  { id: 'npc6', dogId: 'border_collie', name: 'Luna', hat: 'crown', collar: '#c040e0', weaponId: 'assault_rifle', x: 370, y: 230 },
+  { id: 'npc1', dogId: 'golden', name: 'Bolinha', hat: 'bandana', collar: '#3070e0', weaponId: 'tennis_launcher', x: 190, y: 136 },
+  { id: 'npc2', dogId: 'husky', name: 'Thor', hat: 'glasses', collar: '#30c050', weaponId: 'shotgun', x: 430, y: 136 },
+  { id: 'npc3', dogId: 'poodle', name: 'Mel', hat: 'party', collar: '#ff80c0', weaponId: 'bubble_gun', x: 522, y: 370 },
+  { id: 'npc4', dogId: 'bulldog', name: 'Brutus', hat: 'viking', collar: '#e03030', weaponId: 'minigun', x: 96, y: 376 },
+  { id: 'npc5', dogId: 'chihuahua', name: 'Pipoca', hat: 'cowboy', collar: '#f0c020', weaponId: 'dual_pistols', x: 256, y: 192 },
+  { id: 'npc6', dogId: 'border_collie', name: 'Luna', hat: 'crown', collar: '#c040e0', weaponId: 'assault_rifle', x: 364, y: 224 },
 ];
 const HUB_CHAT = ['AU AU!', 'Bora caçar gatos!', 'Passou no Arsenal?', 'Miau aqui não!', 'Ossinhos!!', 'Testa a arma no alvo!', 'Pronto pra onda!'];
 const HUB_SPOTS = [
-  { x: 78, y: 122 }, { x: 192, y: 122 }, { x: 310, y: 122 }, { x: 428, y: 122 }, { x: 540, y: 122 },
-  { x: 255, y: 192 }, { x: 365, y: 192 }, { x: 310, y: 242 },
-  { x: 96, y: 364 }, { x: 216, y: 364 }, { x: 402, y: 364 }, { x: 522, y: 364 },
+  { x: 78, y: 136 }, { x: 190, y: 136 }, { x: 310, y: 170 }, { x: 430, y: 136 }, { x: 542, y: 134 },
+  { x: 140, y: 196 }, { x: 256, y: 192 }, { x: 364, y: 192 }, { x: 480, y: 196 },
+  { x: 310, y: 244 }, { x: 310, y: 286 },
+  { x: 96, y: 376 }, { x: 216, y: 376 }, { x: 310, y: 376 }, { x: 404, y: 370 }, { x: 522, y: 370 },
+  { x: 150, y: 428 }, { x: 310, y: 428 }, { x: 470, y: 428 },
 ];
 
 class HubScene {
@@ -354,18 +356,38 @@ class HubScene {
       { id: 801, type: 'malhado', label: 'ALVO', x: 98, y: 196, homeX: 98, homeY: 196, facing: 1, state: 'idle', hp: 500, maxHp: 500, r: 9, flashT: 0, kx: 0, ky: 0 },
       { id: 802, type: 'persa', label: 'ALVO', x: 522, y: 196, homeX: 522, homeY: 196, facing: -1, state: 'idle', hp: 500, maxHp: 500, r: 10, flashT: 0, kx: 0, ky: 0 },
     ];
+    buildGrid(this.map, 9, this.dummies.map(d => ({ t: 'circ', x: d.homeX, y: d.homeY, r: d.r })));
     // Cães recrutas passeando pela vila
     this.npcs = HUB_NPCS.map((n, i) => {
-      const target = HUB_SPOTS[(i * 2 + 1) % HUB_SPOTS.length];
-      return {
-        ...n, r: 7, skin: 0, wl: 1 + (i % 3), facing: i % 2 ? -1 : 1, moving: true,
-        aim: 0, buffs: {}, hp: 100, maxHp: 100, vx: 0, vy: 0,
-        tx: target.x, ty: target.y, waitT: i * 0.45, chatCd: 2 + i * 1.8,
+      const npc = {
+        ...n, r: 7, skin: 0, wl: 1 + (i % 3), facing: i % 2 ? -1 : 1, moving: false,
+        aim: 0, buffs: {}, hp: 1, maxHp: 0, vx: 0, vy: 0,
+        tx: n.x, ty: n.y, waitT: (i % 3) * 0.35, stuckT: 0, chatCd: 2 + i * 1.8, flow: null,
       };
+      this.pickNpcTarget(npc);
+      return npc;
     });
     engine.renderer.corpses = []; engine.renderer.fx = []; engine.renderer.particles = [];
     engine.renderer.follow(this.me, this.map, 0, true);
     this.unsub = profile.subscribe(() => this.refreshLook());
+  }
+
+  pickNpcTarget(n) {
+    const { map } = this;
+    for (let k = 0; k < 28; k++) {
+      const sp = HUB_SPOTS[Math.floor(Math.random() * HUB_SPOTS.length)];
+      const tx = sp.x + (Math.random() - 0.5) * 10;
+      const ty = sp.y + (Math.random() - 0.5) * 8;
+      if (Math.hypot(tx - n.x, ty - n.y) < 48) continue;
+      const gx = Math.floor(tx / CELL), gy = Math.floor(ty / CELL);
+      if (gx < 0 || gy < 0 || gx >= map.gw || gy >= map.gh || map.grid[gy * map.gw + gx]) continue;
+      const flow = computeFlow(map, [{ x: tx, y: ty }], n.flow);
+      const hx = Math.max(0, Math.min(map.gw - 1, Math.floor(n.x / CELL)));
+      const hy = Math.max(0, Math.min(map.gh - 1, Math.floor(n.y / CELL)));
+      if (flow[hy * map.gw + hx] === 65535) continue;
+      n.tx = tx; n.ty = ty; n.flow = flow; n.stuckT = 0;
+      return;
+    }
   }
 
   refreshLook() {
@@ -409,8 +431,9 @@ class HubScene {
   updateNpcsAndPractice(dt) {
     const { engine, map, me } = this;
     const r = engine.renderer;
-    // NPCs passeando entre as lojas
-    for (const n of this.npcs) {
+    // NPCs passeando entre as lojas (com campo de fluxo para desviar de prédios, bancos e arbustos)
+    for (let i = 0; i < this.npcs.length; i++) {
+      const n = this.npcs[i];
       n.chatCd -= dt;
       if (n.chatCd <= 0) {
         n.chatCd = 6 + Math.random() * 9;
@@ -420,31 +443,54 @@ class HubScene {
       }
       if (n.waitT > 0) {
         n.waitT -= dt;
-        n.moving = false;
+        n.vx = 0; n.vy = 0; n.moving = false;
         if (Math.hypot(me.x - n.x, me.y - n.y) < 48) {
           n.facing = me.x < n.x ? -1 : 1;
           n.aim = Math.atan2(me.y - n.y, me.x - n.x);
         }
-        if (n.waitT <= 0) {
-          const sp = HUB_SPOTS[Math.floor(Math.random() * HUB_SPOTS.length)];
-          n.tx = sp.x + (Math.random() - 0.5) * 26;
-          n.ty = sp.y + (Math.random() - 0.5) * 14;
-        }
+        if (n.waitT <= 0) this.pickNpcTarget(n);
         continue;
       }
       const dx = n.tx - n.x, dy = n.ty - n.y, dist = Math.hypot(dx, dy);
-      if (dist < 6) {
-        n.waitT = 1.6 + Math.random() * 2.8;
-        n.moving = false;
-      } else {
-        const sp = 42;
-        n.vx = (dx / dist) * sp; n.vy = (dy / dist) * sp;
-        n.x += n.vx * dt; n.y += n.vy * dt;
-        collideCircle(map, n, n.r);
-        n.moving = true;
-        n.facing = n.vx < -1 ? -1 : n.vx > 1 ? 1 : n.facing;
-        n.aim = Math.atan2(n.vy, n.vx);
+      if (dist < 8) {
+        n.waitT = 1.0 + Math.random() * 1.8;
+        n.vx = 0; n.vy = 0; n.moving = false;
+        continue;
       }
+      const fd = dist > 20 && n.flow ? flowDir(map, n.flow, n.x, n.y) : null;
+      let ux = fd ? fd.x : dx / dist, uy = fd ? fd.y : dy / dist;
+      // separação suave entre NPCs para não empilharem
+      for (let j = 0; j < this.npcs.length; j++) {
+        if (i === j) continue;
+        const m = this.npcs[j];
+        const sx = n.x - m.x, sy = n.y - m.y, sd = Math.hypot(sx, sy);
+        if (sd > 0.1 && sd < 15) { const w = (15 - sd) / 15 * 0.55; ux += (sx / sd) * w; uy += (sy / sd) * w; }
+      }
+      const ul = Math.hypot(ux, uy) || 1;
+      ux /= ul; uy /= ul;
+      const sp = 48;
+      const k = 1 - Math.exp(-dt * 14);
+      n.vx += (ux * sp - n.vx) * k;
+      n.vy += (uy * sp - n.vy) * k;
+      const prevX = n.x, prevY = n.y;
+      n.x += n.vx * dt; n.y += n.vy * dt;
+      collideCircle(map, n, n.r);
+      for (const d of this.dummies) {
+        const bx = n.x - d.x, by = n.y - d.y, bd = Math.hypot(bx, by), minD = n.r + d.r;
+        if (bd > 0.01 && bd < minD) { n.x = d.x + (bx / bd) * minD; n.y = d.y + (by / bd) * minD; }
+      }
+      const moved = Math.hypot(n.x - prevX, n.y - prevY);
+      const curSpd = Math.hypot(n.vx, n.vy);
+      if (curSpd > 16 && moved < curSpd * dt * 0.45) {
+        n.stuckT = (n.stuckT || 0) + dt;
+        const side = i % 2 ? 1 : -1;
+        n.x += -uy * side * sp * dt * 0.75; n.y += ux * side * sp * dt * 0.75;
+        collideCircle(map, n, n.r);
+        if (n.stuckT > 0.45) this.pickNpcTarget(n);
+      } else n.stuckT = Math.max(0, (n.stuckT || 0) - dt * 3);
+      n.moving = curSpd > 8 && (n.stuckT || 0) < 0.18;
+      if (Math.abs(n.vx) > 8 && n.moving) n.facing = n.vx < 0 ? -1 : 1;
+      if (n.moving) n.aim = Math.atan2(n.vy, n.vx);
     }
 
     // Bonecos de treino (mola de impacto e regeneração)

@@ -181,14 +181,15 @@ export function generateMap(layout, seed = 1) {
   return m;
 }
 
-// Grade de colisão para o campo de fluxo (pathfinding dos gatos)
-function buildGrid(m) {
+// Grade de colisão para o campo de fluxo (pathfinding dos gatos e NPCs)
+export function buildGrid(m, pad = 5, extra = []) {
   const gw = Math.ceil(m.w / CELL), gh = Math.ceil(m.h / CELL);
   const grid = new Uint8Array(gw * gh);
-  const pad = 5;
+  const obs = extra.length ? [...m.obstacles, ...extra] : m.obstacles;
   for (let gy = 0; gy < gh; gy++) for (let gx = 0; gx < gw; gx++) {
     const px = gx * CELL + CELL / 2, py = gy * CELL + CELL / 2;
-    for (const o of m.obstacles) {
+    if (px < pad || px > m.w - pad || py < pad || py > m.h - pad) { grid[gy * gw + gx] = 1; continue; }
+    for (const o of obs) {
       if (o.t === 'rect') {
         if (px > o.x - pad && px < o.x + o.w + pad && py > o.y - pad && py < o.y + o.h + pad) { grid[gy * gw + gx] = 1; break; }
       } else if ((px - o.x) ** 2 + (py - o.y) ** 2 < (o.r + pad) ** 2) { grid[gy * gw + gx] = 1; break; }
@@ -238,7 +239,7 @@ export function flowDir(m, dist, x, y) {
     const d = dist[j] + (ox && oy ? 0.4 : 0);
     if (d < best) { best = d; bx = ox; by = oy; }
   }
-  if (best === here || here === 65535) return null;
+  if (best === here || best >= 65535) return null;
   const len = Math.hypot(bx, by);
   return { x: bx / len, y: by / len };
 }
