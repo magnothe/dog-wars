@@ -188,24 +188,30 @@ function BattleTouchActions({ inp }) {
     const c3 = cb?.c3 || 0, m3 = cb?.m3 || kit.s3.cd;
     return (
       <div className="touch-arc">
-        <button type="button" className={`touch-btn touch-dodge ${c3 <= 0.05 ? 'ready' : ''}`} onTouchStart={fire('KeyE')} onPointerDown={e => { if (e.pointerType !== 'touch') fire('KeyE')(e); }}>
-          <span className="t-emoji">💥</span>
-          <div className="cd-cover" style={{ height: `${Math.min(100, Math.max(0, (c3 / m3) * 100))}%` }} />
-          {c3 > 0.05 && <div className="cd-num">{Math.ceil(c3)}</div>}
+        <div className="touch-cell">
+          <button type="button" className={`touch-btn touch-dodge ${c3 <= 0.05 ? 'ready' : ''}`} onTouchStart={fire('KeyE')} onPointerDown={e => { if (e.pointerType !== 'touch') fire('KeyE')(e); }}>
+            <span className="t-emoji">💥</span>
+            <div className="cd-cover" style={{ height: `${Math.min(100, Math.max(0, (c3 / m3) * 100))}%` }} />
+            {c3 > 0.05 && <div className="cd-num">{Math.ceil(c3)}</div>}
+          </button>
           <span className="t-lbl">PODER 3</span>
-        </button>
-        <button type="button" className={`touch-btn touch-skill ${c1 <= 0.05 ? 'ready' : ''}`} onTouchStart={fire('Space')} onPointerDown={e => { if (e.pointerType !== 'touch') fire('Space')(e); }}>
-          <Portrait id={bossArt} size={40} />
-          <div className="cd-cover" style={{ height: `${Math.min(100, Math.max(0, (c1 / m1) * 100))}%` }} />
-          {c1 > 0.05 && <div className="cd-num">{Math.ceil(c1)}</div>}
+        </div>
+        <div className="touch-cell">
+          <button type="button" className={`touch-btn touch-skill ${c1 <= 0.05 ? 'ready' : ''}`} onTouchStart={fire('Space')} onPointerDown={e => { if (e.pointerType !== 'touch') fire('Space')(e); }}>
+            <Portrait id={bossArt} size={40} />
+            <div className="cd-cover" style={{ height: `${Math.min(100, Math.max(0, (c1 / m1) * 100))}%` }} />
+            {c1 > 0.05 && <div className="cd-num">{Math.ceil(c1)}</div>}
+          </button>
           <span className="t-lbl">PODER 1</span>
-        </button>
-        <button type="button" className={`touch-btn touch-dodge ${c2 <= 0.05 ? 'ready' : ''}`} onTouchStart={fire('ShiftLeft')} onPointerDown={e => { if (e.pointerType !== 'touch') fire('ShiftLeft')(e); }}>
-          <Icon name="wind" size={26} />
-          <div className="cd-cover" style={{ height: `${Math.min(100, Math.max(0, (c2 / m2) * 100))}%` }} />
-          {c2 > 0.05 && <div className="cd-num">{Math.ceil(c2)}</div>}
+        </div>
+        <div className="touch-cell">
+          <button type="button" className={`touch-btn touch-dodge ${c2 <= 0.05 ? 'ready' : ''}`} onTouchStart={fire('ShiftLeft')} onPointerDown={e => { if (e.pointerType !== 'touch') fire('ShiftLeft')(e); }}>
+            <Icon name="wind" size={26} />
+            <div className="cd-cover" style={{ height: `${Math.min(100, Math.max(0, (c2 / m2) * 100))}%` }} />
+            {c2 > 0.05 && <div className="cd-num">{Math.ceil(c2)}</div>}
+          </button>
           <span className="t-lbl">INVESTIDA</span>
-        </button>
+        </div>
       </div>
     );
   }
@@ -213,26 +219,34 @@ function BattleTouchActions({ inp }) {
   return (
     <div className="touch-arc">
       {hud?.crate && (
-        <button type="button" className="touch-btn touch-crate pulse" onTouchStart={fire('KeyE')} onPointerDown={e => { if (e.pointerType !== 'touch') fire('KeyE')(e); }}>
-          <WeaponIcon id={hud.crate.wid} size={32} />
-          <span>PEGAR</span>
-        </button>
+        <div className="touch-cell">
+          <button type="button" className="touch-btn touch-crate pulse" onTouchStart={fire('KeyE')} onPointerDown={e => { if (e.pointerType !== 'touch') fire('KeyE')(e); }}>
+            <WeaponIcon id={hud.crate.wid} size={32} />
+          </button>
+          <span className="t-lbl">PEGAR</span>
+        </div>
       )}
-      <button type="button" className={`touch-btn touch-skill ${abReady ? 'ready' : ''}`} onTouchStart={fire('Space')} onPointerDown={e => { if (e.pointerType !== 'touch') fire('Space')(e); }}>
-        {hud && <Portrait id={hud.dogId} anim="special" size={42} />}
-        <div className="cd-cover" style={{ height: `${(1 - Math.min(1, Math.max(0, abPct))) * 100}%` }} />
-        {!abReady && hud && <div className="cd-num">{Math.ceil(hud.abilityCd)}</div>}
+      <div className="touch-cell">
+        <button type="button" className={`touch-btn touch-skill ${abReady ? 'ready' : ''}`} onTouchStart={fire('Space')} onPointerDown={e => { if (e.pointerType !== 'touch') fire('Space')(e); }}>
+          {hud && <Portrait id={hud.dogId} anim="special" size={42} />}
+          <div className="cd-cover" style={{ height: `${(1 - Math.min(1, Math.max(0, abPct))) * 100}%` }} />
+          {!abReady && hud && <div className="cd-num">{Math.ceil(hud.abilityCd)}</div>}
+        </button>
         <span className="t-lbl">ESPECIAL</span>
-      </button>
-      <button type="button" className="touch-btn touch-dodge touch-dance" onTouchStart={e => { e.preventDefault(); e.stopPropagation(); ui.set({ dancePick: !ui.get().dancePick }); }} onPointerDown={e => { if (e.pointerType !== 'touch') ui.set({ dancePick: !ui.get().dancePick }); }}>
-        <span className="t-emoji">💃</span>
+      </div>
+      <div className="touch-cell">
+        <button type="button" className="touch-btn touch-dodge touch-dance" onTouchStart={e => { e.preventDefault(); e.stopPropagation(); ui.set({ dancePick: !ui.get().dancePick }); }} onPointerDown={e => { if (e.pointerType !== 'touch') ui.set({ dancePick: !ui.get().dancePick }); }}>
+          <span className="t-emoji">💃</span>
+        </button>
         <span className="t-lbl">DANÇAR</span>
-      </button>
-      <button type="button" className={`touch-btn touch-dodge ${dgPct >= 1 ? 'ready' : ''}`} onTouchStart={fire('ShiftLeft')} onPointerDown={e => { if (e.pointerType !== 'touch') fire('ShiftLeft')(e); }}>
-        <Icon name="wind" size={26} />
-        <div className="cd-cover" style={{ height: `${(1 - Math.min(1, Math.max(0, dgPct))) * 100}%` }} />
+      </div>
+      <div className="touch-cell">
+        <button type="button" className={`touch-btn touch-dodge ${dgPct >= 1 ? 'ready' : ''}`} onTouchStart={fire('ShiftLeft')} onPointerDown={e => { if (e.pointerType !== 'touch') fire('ShiftLeft')(e); }}>
+          <Icon name="wind" size={26} />
+          <div className="cd-cover" style={{ height: `${(1 - Math.min(1, Math.max(0, dgPct))) * 100}%` }} />
+        </button>
         <span className="t-lbl">ESQUIVA</span>
-      </button>
+      </div>
     </div>
   );
 }
@@ -260,14 +274,18 @@ function HubTouchActions({ inp }) {
           <b>{prompt.name}</b>
         </button>
       )}
-      <button type="button" className="touch-btn touch-dodge touch-dance" onTouchStart={e => { e.preventDefault(); e.stopPropagation(); ui.set({ dancePick: !ui.get().dancePick }); }} onPointerDown={e => { if (e.pointerType !== 'touch') ui.set({ dancePick: !ui.get().dancePick }); }} title="Dançar">
-        <span className="t-emoji">💃</span>
-        <span>DANÇAR</span>
-      </button>
-      <button type="button" className="touch-btn touch-dodge" onTouchStart={dodge} onPointerDown={e => { if (e.pointerType !== 'touch') dodge(e); }} title="Esquivar">
-        <Icon name="wind" size={26} />
-        <span>ESQUIVA</span>
-      </button>
+      <div className="touch-cell">
+        <button type="button" className="touch-btn touch-dodge touch-dance" onTouchStart={e => { e.preventDefault(); e.stopPropagation(); ui.set({ dancePick: !ui.get().dancePick }); }} onPointerDown={e => { if (e.pointerType !== 'touch') ui.set({ dancePick: !ui.get().dancePick }); }} title="Dançar">
+          <span className="t-emoji">💃</span>
+        </button>
+        <span className="t-lbl">DANÇAR</span>
+      </div>
+      <div className="touch-cell">
+        <button type="button" className="touch-btn touch-dodge" onTouchStart={dodge} onPointerDown={e => { if (e.pointerType !== 'touch') dodge(e); }} title="Esquivar">
+          <Icon name="wind" size={26} />
+        </button>
+        <span className="t-lbl">ESQUIVA</span>
+      </div>
     </div>
   );
 }
@@ -283,11 +301,14 @@ export function TouchControls() {
 
   // Lê a instância viva do motor diretamente (evita engineRef.current nulo no primeiro render!)
   const engine = typeof window !== 'undefined' ? window.dogwars : null;
-  const narrowViewport = typeof window !== 'undefined' && Math.min(window.innerWidth, window.innerHeight) <= 920;
-  const show = touchPref === 'on' || (touchPref === 'auto' && (detected || narrowViewport));
+  // (antes: qualquer janela com menos de 920px de altura — quase todo notebook — virava "celular")
+  const show = touchPref === 'on' || (touchPref === 'auto' && detected);
   const active = show && (screen === 'hub' || screen === 'game') && !menu && !paused && !cards && !over && !!engine;
   // avisa o resto do jogo (chat, ícones de aliados) que os controles de toque estão na tela
-  useEffect(() => { if (touchStore.get().shown !== show) touchStore.set({ shown: show }); }, [show]);
+  useEffect(() => {
+    if (touchStore.get().shown !== show) touchStore.set({ shown: show });
+    document.documentElement.classList.toggle('touch-ui', show); // CSS de celular só vale com toque
+  }, [show]);
 
   useEffect(() => {
     if (!active && window.dogwars?.input) {

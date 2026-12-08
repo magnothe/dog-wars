@@ -961,3 +961,122 @@ kbd { font-family: var(--title); font-size: 8px; background: #3a2654; border: 2p
 .bp-card small { font-size: 14px; color: #ffb0c8; }
 .bp-card.sel { border-color: #ffd040; background: #461838; box-shadow: inset 0 0 0 2px #ff6088; }
 .bp-card:disabled { cursor: default; opacity: .88; }
+
+/* =====================================================================================
+   LAYOUT v3 — celular x computador
+   - Regras de celular que mexem em controles/HUD só valem com html.touch-ui (tela de toque de verdade);
+     no computador, mesmo com a janela pequena, o layout continua de PC.
+   - Menus no celular: uma rolagem só (sem lista rolando dentro de janela rolando) e itens compactos.
+   ===================================================================================== */
+
+/* ---------- controles de toque: botões de ação ficam EM CIMA do analógico direito (não no meio da tela) */
+.touch-layer { --stick: 124px; }
+.vstick-base { width: var(--stick); height: var(--stick); }
+.touch-arc { right: max(16px, env(safe-area-inset-right)); left: auto;
+  bottom: calc(max(22px, env(safe-area-inset-bottom)) + var(--stick) + 30px);
+  flex-direction: row; align-items: flex-end; justify-content: flex-end; gap: 10px; }
+.touch-btn .t-lbl, .touch-dodge > span, .touch-crate > span { font-size: 5.5px; letter-spacing: -0.2px; white-space: nowrap; }
+@media (max-width: 720px) {
+  .touch-layer { --stick: 102px; }
+  .touch-arc { right: max(12px, env(safe-area-inset-right)); bottom: calc(max(14px, env(safe-area-inset-bottom)) + var(--stick) + 26px); gap: 8px; }
+  .touch-btn { width: 56px; height: 56px; }
+  .touch-dodge { width: 50px; height: 50px; }
+}
+@media (max-height: 520px) {
+  .touch-layer { --stick: 92px; }
+  .touch-arc { right: max(12px, env(safe-area-inset-right)); bottom: calc(max(10px, env(safe-area-inset-bottom)) + var(--stick) + 24px); gap: 8px; }
+  .touch-btn { width: 52px; height: 52px; }
+  .touch-dodge { width: 48px; height: 48px; }
+  .touch-hub-actions { gap: 8px; bottom: max(10px, env(safe-area-inset-bottom)); }
+}
+
+/* ---------- chat no celular */
+.chat.touch { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 4px); width: min(420px, calc(100vw - 24px)); }
+.chat.touch.in-game { bottom: calc(max(10px, env(safe-area-inset-bottom)) + 4px); }
+.chat.touch:not(.open) .chat-log { max-height: 22dvh; }
+.chat.touch .chat-line { font-size: 17px; }
+.chat.touch .chat-open { padding: 8px 12px; opacity: .9; }
+/* aberto: vira um painel no TOPO da tela (o teclado do celular cobre a parte de baixo) */
+.chat.touch.open { top: calc(max(8px, env(safe-area-inset-top)) + 4px); bottom: auto; left: max(8px, env(safe-area-inset-left)); right: max(8px, env(safe-area-inset-right));
+  width: auto; max-width: 640px; margin: 0 auto; transform: none; align-items: stretch; z-index: 40;
+  background: rgba(14, 8, 24, .94); border: 3px solid var(--edge); box-shadow: 0 8px 24px rgba(0,0,0,.6); padding: 6px; }
+.chat.touch.open .chat-log { max-height: 30dvh; min-height: 40px; background: none; border: 0; padding: 2px 4px; }
+.chat.touch.open .chat-input { gap: 6px; }
+.chat.touch.open .chat-input input { font-size: 20px; padding: 8px 10px; min-height: 42px; }
+.chat.touch.open .chat-send { padding: 8px 12px; font-size: 9px; }
+.chat-close { font-size: 16px; width: 42px; background: var(--red); color: #fff; border: 3px solid var(--edge); cursor: pointer; }
+html.touch-ui .dance-pick { bottom: calc(max(14px, env(safe-area-inset-bottom)) + 60px); }
+
+/* ---------- barra de botões do lobby: grade sem rolagem lateral */
+@media (max-width: 1100px) {
+  .tb-buttons { display: grid; grid-auto-flow: row; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); overflow: visible; gap: 4px; }
+  .tb-btn { min-width: 0; width: 100%; padding: 3px 2px; font-size: 13px; overflow: hidden; }
+  .tb-btn > span, .tb-btn { text-overflow: ellipsis; white-space: nowrap; }
+}
+@media (max-width: 720px) and (orientation: portrait) {
+  .tb-buttons { grid-template-columns: repeat(6, 1fr); }
+  .tb-btn { font-size: 12px; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .tb-buttons { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 1fr; }
+  .tb-btn { flex-direction: column; gap: 0; font-size: 12px; padding: 2px; }
+  .tb-btn img { width: 14px; height: 14px; }
+}
+
+/* ---------- janelas (menus) no celular: uma rolagem só, tudo mais compacto */
+.frame-title > span { min-width: 0; line-height: 1.35; }
+@media (max-width: 900px) {
+  .grid.dogs, .grid.weapons, .grid.hats, .grid.hats.small, .grid.bestiary { max-height: none; overflow: visible; padding-right: 0; }
+  .grid.dogs, .grid.hats, .grid.weapons { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); gap: 6px; }
+  .grid .tile { padding: 5px 3px; gap: 2px; }
+  .grid .tile img.portrait, .grid .tile canvas { width: 48px !important; height: 48px !important; }
+  .grid .tile-name { font-size: 15px; text-align: center; }
+  .frame-body { overscroll-behavior: contain; }
+}
+@media (max-width: 720px) {
+  .modal, .modal.wide { width: 100vw; max-height: 100dvh; height: auto; border-left-width: 0; border-right-width: 0; }
+  .modal-back { place-items: end center; }
+  .frame-title { font-size: 10px; letter-spacing: 0; padding: 8px 10px; gap: 8px; }
+  .frame-body { max-height: calc(100dvh - 50px - env(safe-area-inset-top)); padding: 10px 10px max(14px, env(safe-area-inset-bottom)); }
+  .btn { line-height: 1.5; }
+  /* escolha de modo: 2 colunas e só o modo escolhido mostra a descrição */
+  .mode-list { grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  .mode-card { padding: 6px 4px; }
+  .mode-card .mi { font-size: 20px; }
+  .mode-card:not(.sel) .md { display: none; }
+  .maps { grid-template-columns: 1fr 1fr; gap: 6px; }
+  .map-card { font-size: 15px; }
+  .map-card p { display: none; }
+  .map-card.sel p { display: block; }
+}
+/* celular deitado: lista e detalhes lado a lado, cada um com sua rolagem e a janela em tela cheia */
+@media (max-height: 520px) and (orientation: landscape) {
+  .modal, .modal.wide { width: 100vw; max-height: 100dvh; }
+  .frame-title { padding: 4px 10px; }
+  .frame-body { max-height: calc(100dvh - 40px); }
+  .grid.dogs, .grid.weapons, .grid.hats { max-height: calc(100dvh - 70px); overflow-y: auto; }
+  .grid.dogs, .grid.hats, .grid.weapons { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); }
+  .grid .tile img.portrait, .grid .tile canvas { width: 42px !important; height: 42px !important; }
+}
+
+/* ---------- tela inicial */
+@media (max-width: 720px) {
+  .tm-btn { font-size: 10px; padding: 12px 8px; line-height: 1.5; }
+  .tagline { font-size: 20px; }
+}
+html.touch-ui .title-controls, html.touch-ui .hud-hint, html.touch-ui .hub-hint { display: none; }
+
+/* ---------- computador: dicas de teclado só quando NÃO é toque; controles de toque nunca no PC */
+html:not(.touch-ui) .touch-layer { display: none; }
+/* rótulo embaixo do botão redondo (dentro dele era cortado: "SPECIA", "SQUIV") */
+.touch-cell { display: flex; flex-direction: column; align-items: center; gap: 3px; pointer-events: auto; }
+.touch-cell > .t-lbl { position: static; font-family: var(--title); font-size: 6px; letter-spacing: 0; color: #fff; white-space: nowrap;
+  text-shadow: 1px 1px 0 #000, -1px -1px 0 #000, 1px -1px 0 #000, -1px 1px 0 #000; pointer-events: none; }
+.touch-hub-actions { align-items: center; }
+/* celular em pé: a barra de botões agora tem 2 linhas fixas, então o painel "Online" desce para baixo dela */
+@media (max-width: 720px) and (orientation: portrait) {
+  .online-panel { top: calc(max(6px, env(safe-area-inset-top)) + 196px); width: 200px; }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .online-panel { top: 92px; }
+}

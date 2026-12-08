@@ -18,6 +18,22 @@ const ATLAS_ICONS = {
   revive_off: ['hud', 'revive_inactive'],
 };
 
+// Celular em pé: a lista (cachorros, armas, itens) fica em cima e os detalhes embaixo. Ao tocar num item,
+// rola sozinho até os detalhes — antes era preciso arrastar a janela toda para ver o que foi escolhido.
+function scrollToDetail(e) {
+  if (typeof window === 'undefined' || window.innerWidth > 900 || window.innerWidth > window.innerHeight) return;
+  const tile = e.target.closest && e.target.closest('.grid .tile');
+  if (!tile) return;
+  const body = e.currentTarget;
+  const split = tile.closest('.split');
+  const detail = split && split.querySelector(':scope > .detail');
+  if (!detail || !body.contains(detail)) return;
+  setTimeout(() => {
+    const top = detail.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 6;
+    body.scrollTo({ top, behavior: 'smooth' });
+  }, 60);
+}
+
 export function Frame({ title, onClose, children, wide, className = '' }) {
   const corner = frameURL('ui', 'corner', 0, 96);
   return (
@@ -26,7 +42,7 @@ export function Frame({ title, onClose, children, wide, className = '' }) {
         {corner && <img className="frame-corner br" src={corner} alt="" />}
         {corner && <img className="frame-corner bl" src={corner} alt="" />}
         {title && <div className="frame-title"><span>{title}</span>{onClose && <button className="x" onClick={() => { sfx('click'); onClose(); }}>✕</button>}</div>}
-        <div className="frame-body">{children}</div>
+        <div className="frame-body" onClick={scrollToDetail}>{children}</div>
       </div>
     </div>
   );

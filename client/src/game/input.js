@@ -1,11 +1,10 @@
 // Teclado, mouse e controles de toque (mobile/tablet). Ações de "borda" ficam numa fila consumida a cada quadro.
 import { createStore } from '../state/store.js';
 
-const coarseInit = typeof window !== 'undefined' && (
-  ('ontouchstart' in window) ||
-  (navigator.maxTouchPoints > 0) ||
-  (window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
-);
+// Só conta como celular/tablet quando o ponteiro PRINCIPAL é o dedo. Antes, qualquer notebook Windows que
+// "suporta" toque (maxTouchPoints > 0) caía no layout de celular. Se a pessoa tocar na tela, vira toque na hora.
+const mq = q => typeof window !== 'undefined' && !!window.matchMedia && window.matchMedia(q).matches;
+const coarseInit = typeof window !== 'undefined' && (mq('(pointer: coarse)') || (mq('(hover: none)') && navigator.maxTouchPoints > 0));
 
 export const touchStore = createStore({ detected: coarseInit });
 
@@ -63,6 +62,12 @@ export class Input {
       this.mouse.x = e.clientX;
       this.mouse.y = e.clientY;
     });
+    // mexeu um mouse de verdade (notebook com tela de toque, tablet com mouse): volta para o layout de PC
+    addEventListener('pointermove', e => {
+      if (e.pointerType !== 'mouse' || performance.now() - lastTouchTime < 1500) return;
+      if (Math.abs(e.movementX || 0) + Math.abs(e.movementY || 0) < 2) return;
+      if (touchStore.get().detected) { this.isTouch = false; touchStore.set({ detected: false }); }
+    }, { passive: true });
     addEventListener('mousemove', e => {
       if (this.isTouch || performance.now() - lastTouchTime < 1500) return;
       this.mouse.x = e.clientX;

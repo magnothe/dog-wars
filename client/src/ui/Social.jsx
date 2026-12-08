@@ -39,7 +39,8 @@ function ChatBox({ engine }) {
   useEffect(() => { if (open) setTimeout(() => inputRef.current?.focus(), 0); }, [open]);
   useEffect(() => { if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight; }, [log.length, open]);
   const now = Date.now();
-  const visible = open ? log.slice(-14) : log.filter(m => now - m.at < SHOW_MS).slice(-5);
+  // no celular as mensagens que aparecem sozinhas ficam em 3 (não cobrem os controles)
+  const visible = open ? log.slice(-14) : log.filter(m => now - m.at < SHOW_MS).slice(isTouch ? -3 : -5);
   const close = () => { ui.set({ chatOpen: false }); setText(''); inputRef.current?.blur(); };
   const submit = () => {
     const t = text.trim();
@@ -62,11 +63,12 @@ function ChatBox({ engine }) {
       )}
       {open ? (
         <div className="chat-input">
-          <input ref={inputRef} value={text} maxLength={100} placeholder={`Mensagem para o ${hint}...`}
+          <input ref={inputRef} value={text} maxLength={100} placeholder={`Mensagem para o ${hint}...`} enterKeyHint="send" autoComplete="off"
             onChange={e => setText(e.target.value)}
             onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') submit(); else if (e.key === 'Escape') close(); }}
             onBlur={() => { if (!text.trim()) setTimeout(() => { if (document.activeElement !== inputRef.current) ui.set({ chatOpen: false }); }, 150); }} />
           <button className="chat-send" onMouseDown={e => e.preventDefault()} onClick={submit}>ENVIAR</button>
+          {isTouch && <button className="chat-close" onMouseDown={e => e.preventDefault()} onClick={close} aria-label="Fechar chat">✕</button>}
         </div>
       ) : (
         <button className="chat-open" onClick={() => { sfx('click'); ui.set({ chatOpen: true }); }}>💬 {isTouch ? 'CHAT' : 'CHAT (Enter)'}</button>

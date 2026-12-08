@@ -37,6 +37,7 @@ export default function App() {
         await detectMode();
         engineRef.current = new Engine(canvasRef.current);
         window.dogwars = engineRef.current; // acesso para depuração pelo console
+        window.dogwarsUi = ui;
         engineRef.current.startTitle();
       } catch (e) {
         console.error(e);
