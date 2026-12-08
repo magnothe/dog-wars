@@ -25,7 +25,7 @@ export function scaling(n, players, heat = 0) {
     count: (1 + 0.5 * (np - 1)) * (1 + 0.06 * h),
     // Chefes resistentes e crescendo desde as primeiras ondas (1.505 = 2.15 com 30% a menos de vida).
     // A "escada" de vida entre chefes (world.spawnEnemy) parte deste valor, então todo chefe fica 30% mais fraco.
-    bossHp: 1.505 * (1 + 0.25 * k + 0.018 * k * k) * (1 + 0.85 * (np - 1)) * (1 + 0.22 * h),
+    bossHp: 1.505 * (1 + 0.25 * k + 0.018 * k * k) * (1 + 0.85 * (np - 1)) * (1 + 0.1 * h), // sorte da roleta pesa menos na vida dos chefes
     bossDmg: dmg * 1.2,
   };
 }

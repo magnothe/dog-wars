@@ -855,6 +855,12 @@ function Settings({ engine }) {
             <label key={k} className="check"><input type="radio" name="touchmode" checked={(s.touchControls || 'auto') === k} onChange={() => setSetting('touchControls', k)} /> {l}</label>
           ))}
         </div>
+        <div className="fire-modes">
+          <b>Qualidade gráfica</b>
+          {[['auto', 'Automática (ajusta sozinha se travar)'], ['high', 'Alta (PC bom)'], ['low', 'Leve (celular / PC fraco)']].map(([k, l]) => (
+            <label key={k} className="check"><input type="radio" name="gfxq" checked={(s.quality || 'auto') === k} onChange={() => setSetting('quality', k)} /> {l}</label>
+          ))}
+        </div>
         {[['autoAim', 'Mira automática no gato mais próximo'], ['shake', 'Tremor de tela'], ['lights', 'Iluminação dinâmica'], ['showNames', 'Mostrar nomes dos aliados']].map(([k, l]) => (
           <label key={k} className="check"><input type="checkbox" checked={!!s[k]} onChange={e => setSetting(k, e.target.checked)} /> {l}</label>
         ))}

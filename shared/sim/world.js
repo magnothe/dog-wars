@@ -610,9 +610,12 @@ export class World {
       if (opts.gamble) {
         // chefe da Roleta: mais forte a cada vez, pelo menos igual ao último chefe do mesmo tipo,
         // mas NÃO entra na "escada" — senão cada roleta inflava todos os chefes seguintes (bola de neve)
+        // Vida bem menor que um chefe da onda: ele vem JUNTO com a onda normal (às vezes até com outro chefe).
+        // Começa em 55% da vida base e sobe só 5% por roleta (máx. 80%); sem piso do último chefe,
+        // que fazia o chefe da roleta nascer com a vida inflada pela "escada" dos chefes.
         this.gambleBossCount = (this.gambleBossCount || 0) + 1;
-        e.maxHp = Math.round(e.maxHp * (1.15 + 0.1 * (this.gambleBossCount - 1)));
-        e.maxHp = Math.max(e.maxHp, this.lastBossHp[tier]);
+        e.maxHp = Math.round(e.maxHp * Math.min(0.8, 0.55 + 0.05 * (this.gambleBossCount - 1)));
+        if (this.lastBossHp[tier]) e.maxHp = Math.min(e.maxHp, Math.round(this.lastBossHp[tier] * 0.7));
       } else {
         const stepMul = def.mini ? 1.25 : 1.3;
         e.maxHp = Math.max(e.maxHp, Math.round(this.lastBossHp[tier] * stepMul));

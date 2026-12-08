@@ -45,6 +45,31 @@ import { sfx, setListener } from './audio.js';
 import { touchStore } from './input.js';
 
 const TAU = Math.PI * 2;
+// Resolução inicial: telas de toque / aparelhos com pouca CPU ou memória começam mais leves.
+const IS_TOUCH = typeof window !== 'undefined' && (matchMedia?.('(pointer: coarse)').matches || 'ontouchstart' in window);
+const WEAK = typeof navigator !== 'undefined' && ((navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory || 8) <= 4);
+function defaultScale() {
+  if (typeof window === 'undefined') return 1;
+  const big = Math.max(window.innerWidth, window.innerHeight) > 1400; // tela grande = muitos pixels
+  if (IS_TOUCH) return WEAK ? 0.625 : 0.75;
+  if (WEAK) return big ? 0.75 : 0.875;
+  return 1;
+}
+const hueCache = new WeakMap(); // agulhas inimigas recoloridas uma vez (ctx.filter por quadro é caríssimo)
+function hueShifted(f) {
+  let m = hueCache.get(f.img);
+  if (!m) { m = new Map(); hueCache.set(f.img, m); }
+  const k = f.sx + ',' + f.sy;
+  let c = m.get(k);
+  if (!c) {
+    c = makeCanvas(f.w, f.h);
+    const g = c.getContext('2d');
+    g.filter = 'hue-rotate(160deg)';
+    g.drawImage(f.img, f.sx, f.sy, f.w, f.h, 0, 0, f.w, f.h);
+    m.set(k, c);
+  }
+  return c;
+}
 const idHash = id => { let h = 0; const s = String(id); for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); };
 
 // Quadros de morte aproveitáveis de cada folha. null = quadros quebrados na folha -> usa a morte própria do renderizador.
@@ -73,18 +98,63 @@ export class Renderer {
     this.lightCanvas = makeCanvas(16, 16);
     this.mouse = { x: 0, y: 0, down: false };
     this.fireKick = 0;
-    this.settings = { shake: true, lights: true };
+    this.settings = { shake: true, lights: true, quality: 'auto' };
+    // Escala de renderização (resolução interna do canvas / tamanho na tela). Em celular e PC fraco o jogo
+    // desenha menos pixels e o navegador estica o canvas — bem mais leve. No modo "auto" ela se ajusta
+    // sozinha conforme o FPS medido.
+    this.rs = defaultScale();
+    this.low = this.rs < 1;  // efeitos reduzidos (menos partículas, suavização barata)
+    this.perf = { acc: 0, frames: 0, goodT: 0, cool: 0 };
     this.resize();
+  }
+
+  setQuality(q) {
+    q = q || 'auto';
+    if (q === this.settings.quality && this._qInit) return;
+    this.settings.quality = q; this._qInit = true;
+    const rs = q === 'high' ? 1 : q === 'low' ? 0.5 : defaultScale();
+    this.low = q === 'low' || (q === 'auto' && rs < 1);
+    this.perf = { acc: 0, frames: 0, goodT: 0, cool: 0 };
+    if (rs !== this.rs) { this.rs = rs; this.resize(); }
+  }
+
+  // Mede o FPS e, no modo auto, baixa a resolução quando o jogo engasga (e sobe devagar quando sobra).
+  perfTick(dt) {
+    if (this.settings.quality !== 'auto' || !(dt > 0)) return;
+    const P = this.perf;
+    if (document.hidden) { P.acc = 0; P.frames = 0; return; }
+    P.acc += dt; P.frames++; P.cool = Math.max(0, P.cool - dt);
+    if (P.acc < 1.5) return;
+    const fps = P.frames / P.acc;
+    P.acc = 0; P.frames = 0;
+    if (P.cool > 0) return;
+    if (fps < 45 && this.rs > 0.5) {
+      this.rs = Math.max(0.5, Math.round((this.rs - 0.125) * 1000) / 1000);
+      this.low = true; P.goodT = 0; P.cool = 2;
+      this.resize();
+    } else if (fps < 50 && !this.low) {
+      this.low = true; P.cool = 2;
+    } else if (fps > 58) {
+      P.goodT += 1.5;
+      // só sobe depois de bastante tempo estável (evita ficar alternando)
+      if (P.goodT >= 12 && this.rs < defaultScale()) {
+        this.rs = Math.min(defaultScale(), this.rs + 0.125);
+        if (this.rs >= 1) this.low = false;
+        P.goodT = 0; P.cool = 4;
+        this.resize();
+      }
+    } else P.goodT = 0;
   }
 
   resize() {
     const vv = window.visualViewport;
     const w = Math.round(vv ? vv.width : window.innerWidth);
     const h = Math.round(vv ? vv.height : window.innerHeight);
-    this.canvas.width = w; this.canvas.height = h;
-    this.vw = w; this.vh = h;
+    const rs = this.rs || 1;
+    this.canvas.width = Math.max(1, Math.round(w * rs)); this.canvas.height = Math.max(1, Math.round(h * rs));
+    this.vw = w; this.vh = h; // tamanho lógico (CSS); o canvas real é vw*rs x vh*rs
     this.zoom = Math.max(1.2, Math.min(4.2, Math.min(h / 285, w / 350)));
-    setFloorRes(this.zoom);
+    setFloorRes(this.zoom * rs);
     this.lightCanvas.width = Math.max(1, Math.ceil(w / 4));
     this.lightCanvas.height = Math.max(1, Math.ceil(h / 4));
   }
@@ -109,7 +179,10 @@ export class Renderer {
   addShake(v) { if (this.settings.shake) this.shake = Math.min(5, Math.max(this.shake, v)); }
 
   // ================================================================ EFEITOS
-  part(o) { if (this.particles.length < 900) this.particles.push({ vx: 0, vy: 0, g: 0, life: 0.5, max: 0.5, size: 1.5, color: '#fff', shape: 'sq', drag: 3, ...o, max: o.life || 0.5 }); }
+  part(o) {
+    // modo leve: bem menos partículas (descarta metade e limita o total)
+    if (this.low && (this.particles.length >= 260 || Math.random() < 0.5)) return;
+    if (this.particles.length < 900) this.particles.push({ vx: 0, vy: 0, g: 0, life: 0.5, max: 0.5, size: 1.5, color: '#fff', shape: 'sq', drag: 3, ...o, max: o.life || 0.5 }); }
   sprite(id, anim, x, y, o = {}) {
     const n = count(id, anim);
     if (!n) return;
@@ -220,18 +293,20 @@ export class Renderer {
     const dt = opts.dt;
     const time = opts.time;
     this.time = time;
+    this.perfTick(dt);
+    const RS = this.rs;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#120c18';
-    ctx.fillRect(0, 0, this.vw, this.vh);
+    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
     // câmera com tremor
     let sx = 0, sy = 0;
     if (this.shake > 0.05) { sx = (Math.random() - 0.5) * this.shake; sy = (Math.random() - 0.5) * this.shake; this.shake *= Math.exp(-dt * 14); }
-    const Z = this.zoom;
+    const Z = this.zoom * RS; // escala real em pixels do canvas
     const camX = this.cam.x + sx * 0.5, camY = this.cam.y + sy * 0.5;
     ctx.setTransform(Z, 0, 0, Z, -Math.round(camX * Z), -Math.round(camY * Z));
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
-    const vw = this.vw / Z, vh = this.vh / Z;
+    ctx.imageSmoothingQuality = this.low ? 'low' : 'high';
+    const vw = this.vw / this.zoom, vh = this.vh / this.zoom;
     const cam = { x: camX, y: camY };
     setSnap(Z);
 
@@ -298,7 +373,7 @@ export class Renderer {
       p.x += p.vx * dt; p.y += p.vy * dt;
       ctx.globalAlpha = Math.max(0, Math.min(1, p.life / p.max * 1.5));
       ctx.fillStyle = p.color;
-      if (p.shape === 'c') { ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, TAU); ctx.fill(); }
+      if (p.shape === 'c' && !this.low) { ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, TAU); ctx.fill(); }
       else if (p.shape === 'note') { // notinha musical (cabeça + haste + bandeirinha), com contorno escuro
         const s = p.size, sw = Math.sin((p.max - p.life) * 9) * 1.2;
         ctx.save(); ctx.translate(p.x + sw, p.y);
@@ -341,7 +416,7 @@ export class Renderer {
 
     setSnap(0);
     // iluminação
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.setTransform(this.rs, 0, 0, this.rs, 0, 0);
     const amb = opts.ambient || 0;
     if (amb > 0.02 && this.settings.lights) this.drawLights(view, mapView, cam, amb, opts);
     // clarões aditivos
@@ -356,7 +431,7 @@ export class Renderer {
     ctx.globalAlpha = 1; ctx.globalCompositeOperation = 'source-over';
     this.flashes = (this.flashes || []).filter(f => f.t > 0);
 
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.setTransform(this.rs, 0, 0, this.rs, 0, 0);
     if (opts.storm) {
       ctx.fillStyle = 'rgba(220,170,90,0.35)'; ctx.fillRect(0, 0, this.vw, this.vh);
       const f = frame('desert', 'tornado', 0);
@@ -388,7 +463,7 @@ export class Renderer {
     const Z = this.zoom;
     const fs = Math.round(Math.max(16, Math.min(22, Z * 5.2)));
     ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.setTransform(this.rs, 0, 0, this.rs, 0, 0);
     ctx.font = `${fs}px 'VT323', monospace`;
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     const maxW = Math.min(260, this.vw * 0.6);
@@ -444,7 +519,7 @@ export class Renderer {
       const down = !!p.down, dead = !!p.dead;
       const col = dead ? '#808080' : down ? (Math.floor(time * 4) % 2 ? '#ff4040' : '#ffd040') : '#60c8ff';
       ctx.save();
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.setTransform(this.rs, 0, 0, this.rs, 0, 0);
       ctx.globalAlpha = dead ? 0.6 : 0.95;
       ctx.translate(x, y);
       // seta
@@ -499,13 +574,13 @@ export class Renderer {
     this.ctx.imageSmoothingEnabled = true;
     this.ctx.drawImage(lc, 0, 0, this.vw, this.vh);
     // brilho colorido das luzes do mapa
-    const Z = this.zoom;
+    const Z = this.zoom * this.rs;
     this.ctx.setTransform(Z, 0, 0, Z, -cam.x * Z, -cam.y * Z);
     this.ctx.globalCompositeOperation = 'lighter';
     this.ctx.globalAlpha = 0.18;
     for (const L of mapView.map.lights || []) this.ctx.drawImage(lightSprite(L.color, 64), L.x - L.r * 0.7, L.y - L.r * 0.7, L.r * 1.4, L.r * 1.4);
     this.ctx.globalAlpha = 1; this.ctx.globalCompositeOperation = 'source-over';
-    this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    this.ctx.setTransform(this.rs, 0, 0, this.rs, 0, 0);
     void opts;
   }
 
@@ -732,7 +807,7 @@ export class Renderer {
         const kick = recentShot ? 1.1 : 0;
         // dorso do cachorro, um pouco acima da silhueta
         const px0 = x + targetDir * backL.x, py0 = y - bob - pivotY0 + backL.y - 1.6;
-        const hx = Math.round(px0 * this.zoom) / this.zoom, hy = Math.round(py0 * this.zoom) / this.zoom;
+        const PZ = this.zoom * this.rs, hx = Math.round(px0 * PZ) / PZ, hy = Math.round(py0 * PZ) / PZ;
         drawGun = () => {
           ctx.save();
           ctx.globalAlpha = 1;
@@ -1167,8 +1242,8 @@ export class Renderer {
     if (!animated || pr.kind === 'flame' || pr.kind === 'fart' || pr.kind === 'sonic') ctx.rotate(ang);
     if (pr.kind === 'needle' || pr.kind === 'laser') { ctx.globalCompositeOperation = 'lighter'; }
     if (pr.kind === 'sonic') ctx.globalAlpha = 0.75;
-    if (pr.kind === 'needle' && pr.owner === 'e') ctx.filter = 'hue-rotate(160deg)';
-    ctx.drawImage(f.img, f.sx, f.sy, f.w, f.h, -f.w * s / 2, -f.h * s / 2, f.w * s, f.h * s);
+    if (pr.kind === 'needle' && pr.owner === 'e') ctx.drawImage(hueShifted(f), 0, 0, f.w, f.h, -f.w * s / 2, -f.h * s / 2, f.w * s, f.h * s);
+    else ctx.drawImage(f.img, f.sx, f.sy, f.w, f.h, -f.w * s / 2, -f.h * s / 2, f.w * s, f.h * s);
     ctx.restore();
     if (pr.kind === 'rocket' && Math.random() < 0.7) this.part({ x: x - Math.cos(ang) * 6, y: y - Math.sin(ang) * 6, life: 0.4, color: '#c0c0c0', size: 2.4, shape: 'c', vy: -8 });
   }

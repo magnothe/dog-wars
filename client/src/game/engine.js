@@ -58,6 +58,7 @@ export class Engine {
     setVolumes({ master: s.master, music: s.music, sfx: s.sfx });
     this.renderer.settings.shake = s.shake;
     this.renderer.settings.lights = s.lights;
+    this.renderer.setQuality(s.quality || 'auto');
   }
 
   onKey(k) {
@@ -170,6 +171,8 @@ export class Engine {
   }
 
   loop(t) {
+    // monitores de 120/144 Hz: no máximo ~75 quadros por segundo (metade do custo de desenho, mesma jogabilidade)
+    if (t - this.last < 1000 / 75) { requestAnimationFrame(tt => this.loop(tt)); return; }
     const dt = Math.min(0.1, (t - this.last) / 1000);
     this.last = t;
     this.time += dt;
@@ -844,7 +847,8 @@ class LocalGame {
       }
       this.acc += dt;
       let n = 0;
-      while (this.acc >= STEP && n++ < 6) { world.update(STEP); this.acc -= STEP; }
+      while (this.acc >= STEP && n++ < 4) { world.update(STEP); this.acc -= STEP; }
+      if (this.acc > STEP * 2) this.acc = 0; // aparelho lento: não acumula atraso (evita a "bola de neve" de travadas)
       if (this.isCatBoss && world.catBoss) {
         const be = world.enemies.find(e => e.id === world.catBoss.eid && !e.dead);
         if (be) { me.x = be.x; me.y = be.y; me.hp = be.hp; me.maxHp = be.maxHp; }
@@ -880,7 +884,7 @@ class LocalGame {
     engine.renderer.draw(view, this.mapView, { dt: st.paused ? 0 : dt, time: engine.time, me, meId: 'me', showNames: this.isCatBoss, crosshair: !blocked, ambient: amb, storm: world.storm, lowHp: me.maxHp && me.hp / me.maxHp < 0.3 && !me.dead, allyMarkers: this.isCatBoss });
     engine.hudT -= dt;
     if (engine.hudT <= 0) {
-      engine.hudT = 0.08;
+      engine.hudT = engine.renderer.low ? 0.15 : 0.08; // HUD (React) atualiza menos vezes no modo leve
       const hud = buildHud(view, me, { crate: this.isCatBoss ? null : nearestCrate(world.pickups, me), online: false, mapName: world.mapDef.name, eventName: this.event?.name, modeInfo: view.modeInfo });
       hud.isCatBoss = this.isCatBoss;
       ui.set({ hud });
@@ -1071,7 +1075,7 @@ class OnlineGame {
     engine.renderer.draw(view, this.mapView, { dt, time: engine.time, me, meId: this.myId, showNames: profile.get().settings.showNames, crosshair: !blocked, ambient: amb, storm: view.storm, lowHp: me.maxHp && me.hp / me.maxHp < 0.3 && !me.dead, allyMarkers: true });
     engine.hudT -= dt;
     if (engine.hudT <= 0 && L) {
-      engine.hudT = 0.08;
+      engine.hudT = engine.renderer.low ? 0.15 : 0.08; // HUD (React) atualiza menos vezes no modo leve
       const roomPlayers = netState.get().room?.players || [];
       const hud = buildHud(view, me, { crate: this.isCatBoss ? null : nearestCrate(view.pickups, me), ping: netState.get().ping, online: true, mapName: this.mapDef.name, eventName: this.event?.name, modeInfo: view.modeInfo });
       hud.isKing = this.isKing;
