@@ -166,22 +166,40 @@ class Room {
   }
 
   step() {
+    // Um erro aqui (dentro do setInterval) derrubava o processo inteiro do servidor = TODAS as salas caíam.
+    try { this._step(); }
+    catch (e) {
+      console.error('[sala ' + this.code + '] erro na simulação', e);
+      this.errors = (this.errors || 0) + 1;
+      if (this.errors > 20) { // erro repetido: encerra só esta partida, sem derrubar ninguém
+        this.broadcast({ t: 'error', msg: 'A partida teve um erro no servidor e foi encerrada. Desculpe!' });
+        try { this.endGame(); } catch { this.world = null; this.state = 'lobby'; clearInterval(this.timer); this.timer = null; }
+      }
+    }
+  }
+
+  _step() {
     const w = this.world;
     if (!w) return;
     const now = performance.now();
     let dt = (now - this.lastTime) / 1000;
     this.lastTime = now;
-    dt = Math.min(0.1, Math.max(0.001, dt));
-    // sub-passos para manter a simulação estável se o servidor atrasar
-    const steps = Math.ceil(dt / (TICK * 1.5));
+    // Servidor atrasado (CPU fraca do plano grátis): a partida fica um pouco mais lenta em vez de
+    // tentar recuperar o atraso com mais passos — isso virava bola de neve e travava tudo.
+    dt = Math.min(TICK * 2, Math.max(0.001, dt));
+    const steps = dt > TICK * 1.5 ? 2 : 1;
     for (let i = 0; i < steps; i++) w.update(dt / steps);
     this.tick++;
+    const cost = performance.now() - now;
+    this.load = (this.load || 0) * 0.9 + cost * 0.1; // média do custo de cada passo (ms)
     // remove quem ficou desconectado por muito tempo
     for (const p of this.players.values()) {
       if (!p.connected && p.leftAt && Date.now() - p.leftAt > HOLD_GAME_MS) this.remove(p.id);
     }
     if (!this.world) return;
-    if (this.tick % 2 === 0 || w.over) {
+    // envia o estado 15x/s; se o servidor estiver sobrecarregado, 10x/s (o cliente interpola)
+    const every = this.load > TICK * 1000 * 0.5 ? 3 : 2;
+    if (this.tick % every === 0 || w.over) {
       const snap = makeSnapshot(w);
       const ev = w.drainEvents();
       this.broadcast({ t: 'snap', s: snap, ev });

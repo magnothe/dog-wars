@@ -17,6 +17,15 @@ function plazaFor(client) {
   return pz;
 }
 
+// Nunca derruba o servidor inteiro por causa de um erro: só registra no log (Render > Logs).
+process.on('uncaughtException', e => console.error('[servidor] erro não tratado', e));
+process.on('unhandledRejection', e => console.error('[servidor] promessa rejeitada', e));
+// a cada 10 min registra memória e salas, para ver no log se o servidor está perto do limite (512 MB no grátis)
+setInterval(() => {
+  const m = process.memoryUsage();
+  console.log(`[status] memória ${Math.round(m.rss / 1048576)} MB, heap ${Math.round(m.heapUsed / 1048576)} MB, salas ${JSON.stringify(roomStats())}`);
+}, 10 * 60 * 1000).unref();
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const DEV = process.argv.includes('--dev');

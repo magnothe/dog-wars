@@ -7,7 +7,8 @@ services:
     plan: free
     region: oregon
     buildCommand: npm install --include=dev && npm run build
-    startCommand: npm start
+    # limita a memória do Node abaixo dos 512 MB do plano grátis (senão o Render mata o processo)
+    startCommand: node --max-old-space-size=380 server/index.js
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
@@ -22,7 +23,8 @@ services:
     plan: free
     region: virginia
     buildCommand: npm install --include=dev && npm run build
-    startCommand: npm start
+    # limita a memória do Node abaixo dos 512 MB do plano grátis (senão o Render mata o processo)
+    startCommand: node --max-old-space-size=380 server/index.js
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:

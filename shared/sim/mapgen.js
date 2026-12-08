@@ -290,7 +290,34 @@ export function pointBlocked(m, x, y) {
   return false;
 }
 
+// Zonas do mapa são fixas: uma grade de 32 px guarda quais zonas tocam cada célula, assim cada gato
+// testa só 0-1 zona em vez de todas (era ~27% do tempo de CPU do servidor com muitos gatos).
+const ZCELL = 32;
+function zoneGrid(m) {
+  const g = m._zg;
+  if (g && g.n === m.zones.length) return g;
+  const cw = Math.ceil((m.w || 800) / ZCELL) + 1, ch = Math.ceil((m.h || 600) / ZCELL) + 1;
+  const cells = new Array(cw * ch).fill(null);
+  m.zones.forEach(z => {
+    const x0 = Math.max(0, Math.floor(z.x / ZCELL)), x1 = Math.min(cw - 1, Math.floor((z.x + z.w) / ZCELL));
+    const y0 = Math.max(0, Math.floor(z.y / ZCELL)), y1 = Math.min(ch - 1, Math.floor((z.y + z.h) / ZCELL));
+    for (let gy = y0; gy <= y1; gy++) for (let gx = x0; gx <= x1; gx++) (cells[gy * cw + gx] ||= []).push(z);
+  });
+  // mantém a ordem original das zonas (a primeira que contém o ponto vence, como antes)
+  for (const c of cells) if (c) c.sort((a, b) => m.zones.indexOf(a) - m.zones.indexOf(b));
+  Object.defineProperty(m, '_zg', { value: { n: m.zones.length, cw, ch, cells }, configurable: true, writable: true, enumerable: false });
+  return m._zg;
+}
+
 export function zoneAt(m, x, y) {
-  for (const z of m.zones) if (x > z.x && x < z.x + z.w && y > z.y && y < z.y + z.h) return z;
+  if (!m.zones.length) return null;
+  const g = zoneGrid(m);
+  const gx = Math.floor(x / ZCELL), gy = Math.floor(y / ZCELL);
+  if (!(gx >= 0 && gy >= 0 && gx < g.cw && gy < g.ch)) {
+    for (const z of m.zones) if (x > z.x && x < z.x + z.w && y > z.y && y < z.y + z.h) return z;
+    return null;
+  }
+  const c = g.cells[gy * g.cw + gx];
+  if (c) for (const z of c) if (x > z.x && x < z.x + z.w && y > z.y && y < z.y + z.h) return z;
   return null;
 }

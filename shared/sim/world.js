@@ -575,6 +575,9 @@ export class World {
   spawnEnemy(type, x, y, opts = {}) {
     const def = enemyDef(type);
     if (!def) return null;
+    // invocados (chefes, gatos que se dividem) ignoravam o limite da onda e chegavam a 250+ gatos:
+    // travava o servidor e o celular. Limite duro para eles.
+    if (opts.summoned && this.enemies.length >= 150 + 20 * Math.max(0, this.players.length - 1)) return null;
     const sc = this.sc;
     const isBoss = !!def.attacks;
     const elite = !isBoss && !opts.summoned && opts.elite;
